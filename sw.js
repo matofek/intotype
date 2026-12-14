@@ -1,17 +1,17 @@
-const CACHE_NAME = 'glyph-roll-v1';
+const CACHE_NAME = 'glyph-roll-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/style.css',
-  './js/main.js',
-  './js/data/glossary.js',
-  './js/data/typefaces.js',
-  './js/data/quizzes.js',
-  './js/engine/audio.js',
-  './js/engine/sdf.js',
-  './js/engine/input.js',
-  './js/engine/game.js',
+  './main.js',
+  './data/glossary.js',
+  './data/typefaces.js',
+  './data/quizzes.js',
+  './engine/audio.js',
+  './engine/sdf.js',
+  './engine/input.js',
+  './engine/game.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'
