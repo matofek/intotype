@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>GLYPH // ROLL — Typografická hra</title>
+
+  <!-- PWA & Mobilná plná obrazovka -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#181817">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GLYPH // ROLL">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+
+  <!-- UI + overené variabilné fonty (rozdelené na 2 bezpečné linky) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,75..125,400..900;1,75..125,400..900&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=EB+Garamond:ital,wght@0,400..800;1,400..800&family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Roboto+Flex:wdth,wght@75..151,300..900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@300..800&family=JetBrains+Mono:ital,wght@0,400..800;1,400..800&family=Newsreader:ital,wght@0,400..800;1,400..800&family=Syne:wght@400..800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark"></span>
+        <h1>GLYPH // ROLL</h1>
+        <span class="brand-sub" id="gr-header-sub">Načítavam…</span>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="segmented-bar" id="gr-round-tabs" role="group" aria-label="Kolá kampane"></div>
+        <button type="button" class="top-btn" id="btn-glossary" title="Slovník objavených pojmov (SK / EN)">
+          SLOVNÍK <span class="count-pill" id="glossary-count">2</span>
+        </button>
+        <button type="button" class="top-btn" id="btn-new-campaign" title="Namieša novú 5-kolovú zostavu písiem">
+          ↻ NOVÁ
+        </button>
+        <button type="button" class="top-btn is-accent" id="btn-install-pwa" hidden>
+          + APP
+        </button>
+        <button type="button" class="top-btn" id="btn-fs-top" title="Plná obrazovka [F]">
+          ⛶
+        </button>
+      </div>
+    </header>
+
+    <main class="gr-arena-wrap" id="gr-arena-wrap">
+      <canvas id="glyph-roll-canvas" class="gr-vector-canvas"></canvas>
+
+      <div id="gr-side-slot"></div>
+
+      <div class="gr-dock">
+        <div class="gr-dock-left" id="gr-dock-left"></div>
+        <div class="gr-dock-right">
+          <button type="button" class="btn" id="btn-gr-tilt" title="Zapne ovládanie náklonom telefónu">NÁKLON</button>
+          <button type="button" class="btn" id="btn-gr-tilt-mode" hidden title="Prepína Labyrint 360° a Volant">LABYRINT 360°</button>
+          <button type="button" class="btn" id="btn-gr-calib" hidden title="Nastaví aktuálnu polohu telefónu ako nulu">◎ NULA</button>
+          <button type="button" class="btn" id="btn-gr-pal" title="Prepína jemný a stredný kontrast">JEMNÝ</button>
+          <button type="button" class="btn" id="btn-gr-sound" title="Zvuky [M]">🔊</button>
+          <button type="button" class="btn" id="btn-gr-reset" title="Vrátiť koliesko na štart [Backspace]">↺</button>
+          <button type="button" class="btn" id="btn-gr-fs-inner" title="Plná obrazovka [F]">⛶</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Slovník pojmov & Výsledková karta kampane -->
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden>
+    <div class="drawer-card" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div class="drawer-header">
+        <div>
+          <h2 id="drawer-title">SLOVNÍK POJMOV</h2>
+          <p id="drawer-subtitle"></p>
+        </div>
+        <button type="button" class="btn" id="btn-drawer-close">Zavrieť [Esc]</button>
+      </div>
+      <div class="drawer-body" id="drawer-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

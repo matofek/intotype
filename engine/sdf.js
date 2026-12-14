@@ -1,0 +1,433 @@
+/**
+ * Geometrický engine: supersamplovaný obojstranný Signed Distance Field (560×560),
+ * explicitné načítavanie variabilných fontov (wght, wdth, ital) a auto-kalibrácia mostov.
+ */
+
+export const WORLD_SPAN = 420;
+export const WORLD_HALF = WORLD_SPAN / 2;
+export const MASK_N = 560;
+export const PX_PER_UNIT = MASK_N / WORLD_SPAN;
+
+export const BALL_R_NORMAL = 4.6;
+export const BALL_R_VISUAL_SQUEEZE = 2.15;
+export const BALL_R_PHYS_SQUEEZE = 0.50;
+
+function formatStretchKeyword(pct) {
+  if (pct >= 140) return 'extra-expanded';
+  if (pct >= 120) return 'expanded';
+  if (pct >= 108) return 'semi-expanded';
+  return 'normal';
+}
+
+export function applyVariableFont(ctx, slot, wght, wdthPct, usePercentStretch = true, isItalic = false) {
+  const w = Math.round(wght);
+  const pct = Math.round(wdthPct);
+  const stylePrefix = isItalic ? 'italic ' : '';
+  if (slot.extWdth > 100 && pct > 100) {
+    if (usePercentStretch) {
+      ctx.font = `${stylePrefix}${w} ${pct}% ${slot.fontSize}px ${slot.fontFamily}`;
+      if ('fontStretch' in ctx) ctx.fontStretch = `${pct}%`;
+    } else {
+      const kw = formatStretchKeyword(pct);
+      ctx.font = `${stylePrefix}${kw} ${w} ${slot.fontSize}px ${slot.fontFamily}`;
+      if ('fontStretch' in ctx) ctx.fontStretch = kw;
+    }
+  } else {
+    ctx.font = `${stylePrefix}${w} ${slot.fontSize}px ${slot.fontFamily}`;
+    if ('fontStretch' in ctx) ctx.fontStretch = 'normal';
+  }
+}
+
+export async function ensureLevelFontsLoaded(lvl) {
+  if (!document.fonts || typeof document.fonts.load !== 'function') return;
+  const tasks = [];
+  lvl.slots.forEach((s) => {
+    const sample = `${s.char}Hxpg`;
+    tasks.push(document.fonts.load(`${s.baseWght} ${s.fontSize}px ${s.fontFamily}`, sample).catch(() => {}));
+    if (lvl.abilities.bold) {
+      tasks.push(document.fonts.load(`${s.boldWght} ${s.fontSize}px ${s.fontFamily}`, sample).catch(() => {}));
+    }
+    if (lvl.abilities.italic) {
+      tasks.push(document.fonts.load(`italic ${s.baseWght} ${s.fontSize}px ${s.fontFamily}`, sample).catch(() => {}));
+      if (lvl.abilities.bold) {
+        tasks.push(document.fonts.load(`italic ${s.boldWght} ${s.fontSize}px ${s.fontFamily}`, sample).catch(() => {}));
+      }
+    }
+    if (s.extWdth > 100) {
+      tasks.push(document.fonts.load(`${s.baseWght} ${s.extWdth}% ${s.fontSize}px ${s.fontFamily}`, sample).catch(() => {}));
+      tasks.push(document.fonts.load(`expanded ${s.baseWght} ${s.fontSize}px ${s.fontFamily}`, sample).catch(() => {}));
+    }
+  });
+  tasks.push(document.fonts.load('600 12px "IBM Plex Mono"', '0123456789').catch(() => {}));
+  await Promise.all(tasks);
+  await document.fonts.ready;
+}
+
+function detectWidthAxisSupport(slot) {
+  if (slot.extWdth <= 100) return { supported: false, usePercent: true };
+  const c = document.createElement('canvas');
+  c.width = 400;
+  c.height = 100;
+  const ctx = c.getContext('2d');
+
+  applyVariableFont(ctx, slot, slot.baseWght, 100, true, false);
+  const wBase = ctx.measureText(slot.char).width;
+
+  applyVariableFont(ctx, slot, slot.baseWght, slot.extWdth, true, false);
+  const wPct = ctx.measureText(slot.char).width;
+  if (wPct > wBase * 1.07) return { supported: true, usePercent: true };
+
+  applyVariableFont(ctx, slot, slot.baseWght, slot.extWdth, false, false);
+  const wKw = ctx.measureText(slot.char).width;
+  if (wKw > wBase * 1.07) return { supported: true, usePercent: false };
+
+  return { supported: false, usePercent: true };
+}
+
+function computeUnsignedChamfer(bin, N, targetVal) {
+  const INF = 1e6;
+  const d = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i += 1) d[i] = bin[i] === targetVal ? INF : 0;
+
+  for (let y = 1; y < N - 1; y += 1) {
+    const row = y * N;
+    for (let x = 1; x < N - 1; x += 1) {
+      const idx = row + x;
+      let v = d[idx];
+      if (v === 0) continue;
+      const a = d[idx - 1] + 3;
+      const b = d[idx - N] + 3;
+      const c = d[idx - N - 1] + 4;
+      const e = d[idx - N + 1] + 4;
+      if (a < v) v = a;
+      if (b < v) v = b;
+      if (c < v) v = c;
+      if (e < v) v = e;
+      d[idx] = v;
+    }
+  }
+  for (let y = N - 2; y >= 1; y -= 1) {
+    const row = y * N;
+    for (let x = N - 2; x >= 1; x -= 1) {
+      const idx = row + x;
+      let v = d[idx];
+      if (v === 0) continue;
+      const a = d[idx + 1] + 3;
+      const b = d[idx + N] + 3;
+      const c = d[idx + N + 1] + 4;
+      const e = d[idx + N - 1] + 4;
+      if (a < v) v = a;
+      if (b < v) v = b;
+      if (c < v) v = c;
+      if (e < v) v = e;
+      d[idx] = v;
+    }
+  }
+  const invScale = 1 / (3.0 * PX_PER_UNIT);
+  for (let i = 0; i < N * N; i += 1) {
+    d[i] = d[i] >= INF * 0.5 ? 0 : d[i] * invScale;
+  }
+  return d;
+}
+
+function dilateBinaryMask1px(bin, N) {
+  const out = new Uint8Array(N * N);
+  for (let y = 1; y < N - 1; y += 1) {
+    const row = y * N;
+    for (let x = 1; x < N - 1; x += 1) {
+      const i = row + x;
+      if (
+        bin[i] ||
+        bin[i - 1] || bin[i + 1] ||
+        bin[i - N] || bin[i + N] ||
+        bin[i - N - 1] || bin[i - N + 1] ||
+        bin[i + N - 1] || bin[i + N + 1]
+      ) {
+        out[i] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+function computeSignedDistanceField(bin, N) {
+  const inside = computeUnsignedChamfer(bin, N, 1);
+  const outside = computeUnsignedChamfer(bin, N, 0);
+  const sdf = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i += 1) {
+    sdf[i] = bin[i] ? inside[i] : -outside[i];
+  }
+  return sdf;
+}
+
+export function sampleSDFGrid(sdf, lx, ly) {
+  const x = (lx + WORLD_HALF) * PX_PER_UNIT;
+  const y = (ly + WORLD_HALF) * PX_PER_UNIT;
+  if (x < 1 || y < 1 || x >= MASK_N - 2 || y >= MASK_N - 2) {
+    const dx = Math.max(0, 1 - x, x - (MASK_N - 2)) / PX_PER_UNIT;
+    const dy = Math.max(0, 1 - y, y - (MASK_N - 2)) / PX_PER_UNIT;
+    return -120 - Math.hypot(dx, dy);
+  }
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const i00 = sdf[iy * MASK_N + ix];
+  const i10 = sdf[iy * MASK_N + ix + 1];
+  const i01 = sdf[(iy + 1) * MASK_N + ix];
+  const i11 = sdf[(iy + 1) * MASK_N + ix + 1];
+  const top = i00 + (i10 - i00) * fx;
+  const bot = i01 + (i11 - i01) * fx;
+  return top + (bot - top) * fy;
+}
+
+export function buildSlotRuntime(slotDef, sharedBaselineOffset = null, supportItalic = false, supportBold = true) {
+  const wdthInfo = detectWidthAxisSupport(slotDef);
+
+  const probe = document.createElement('canvas');
+  probe.width = 64;
+  probe.height = 64;
+  const pCtx = probe.getContext('2d');
+  applyVariableFont(pCtx, slotDef, slotDef.baseWght, 100, wdthInfo.usePercent, false);
+  const mChar = pCtx.measureText(slotDef.char);
+  const mCap = pCtx.measureText('H');
+  const mX = pCtx.measureText('x');
+  const mDesc = pCtx.measureText('pg');
+  const asc = mChar.actualBoundingBoxAscent || slotDef.fontSize * 0.72;
+  const desc = mChar.actualBoundingBoxDescent || slotDef.fontSize * 0.12;
+  const baselineOffset = sharedBaselineOffset !== null ? sharedBaselineOffset : (asc - desc) / 2;
+
+  const bakeVariant = (wght, wdthPct, isHairlinePass = false, isItalic = false) => {
+    const c = document.createElement('canvas');
+    c.width = MASK_N;
+    c.height = MASK_N;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, MASK_N, MASK_N);
+
+    ctx.save();
+    ctx.scale(PX_PER_UNIT, PX_PER_UNIT);
+    applyVariableFont(ctx, slotDef, wght, wdthPct, wdthInfo.usePercent, isItalic);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#FFF';
+    ctx.fillText(slotDef.char, WORLD_HALF, WORLD_HALF + baselineOffset);
+    ctx.restore();
+
+    const data = ctx.getImageData(0, 0, MASK_N, MASK_N).data;
+    const threshold = isHairlinePass ? 28 : 56;
+    const bin = new Uint8Array(MASK_N * MASK_N);
+    let minX = MASK_N;
+    let maxX = 0;
+    let minY = MASK_N;
+    let maxY = 0;
+    for (let y = 0; y < MASK_N; y += 1) {
+      for (let x = 0; x < MASK_N; x += 1) {
+        const idx = y * MASK_N + x;
+        if (data[idx * 4] > threshold) {
+          bin[idx] = 1;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    const physBin = isHairlinePass ? dilateBinaryMask1px(bin, MASK_N) : bin;
+    return {
+      sdf: computeSignedDistanceField(physBin, MASK_N),
+      bbox: {
+        minX: minX / PX_PER_UNIT - WORLD_HALF,
+        maxX: maxX / PX_PER_UNIT - WORLD_HALF,
+        minY: minY / PX_PER_UNIT - WORLD_HALF,
+        maxY: maxY / PX_PER_UNIT - WORLD_HALF
+      }
+    };
+  };
+
+  const vReg = bakeVariant(slotDef.baseWght, 100, false, false);
+  const vBold = supportBold ? bakeVariant(slotDef.boldWght, 100, true, false) : vReg;
+  const vExt = wdthInfo.supported ? bakeVariant(slotDef.baseWght, slotDef.extWdth, false, false) : null;
+  const vBoldExt = (wdthInfo.supported && supportBold) ? bakeVariant(slotDef.boldWght, slotDef.extWdth, true, false) : vExt;
+
+  const vItalReg = supportItalic ? bakeVariant(slotDef.baseWght, 100, false, true) : null;
+  const vItalBold = (supportItalic && supportBold) ? bakeVariant(slotDef.boldWght, 100, true, true) : vItalReg;
+  const vItalExt = (supportItalic && wdthInfo.supported) ? bakeVariant(slotDef.baseWght, slotDef.extWdth, false, true) : null;
+  const vItalBoldExt = (supportItalic && wdthInfo.supported && supportBold) ? bakeVariant(slotDef.boldWght, slotDef.extWdth, true, true) : vItalExt;
+
+  return {
+    ...slotDef,
+    wdthSupported: wdthInfo.supported,
+    italicSupported: supportItalic,
+    usePercentStretch: wdthInfo.usePercent,
+    sdfReg: vReg.sdf,
+    sdfBold: vBold.sdf,
+    sdfExt: vExt ? vExt.sdf : vReg.sdf,
+    sdfBoldExt: vBoldExt ? vBoldExt.sdf : vBold.sdf,
+    sdfItalReg: vItalReg ? vItalReg.sdf : vReg.sdf,
+    sdfItalBold: vItalBold ? vItalBold.sdf : vBold.sdf,
+    sdfItalExt: vItalExt ? vItalExt.sdf : (vItalReg ? vItalReg.sdf : vReg.sdf),
+    sdfItalBoldExt: vItalBoldExt ? vItalBoldExt.sdf : (vItalBold ? vItalBold.sdf : vBold.sdf),
+    bbox: vReg.bbox,
+    bboxExt: vExt ? vExt.bbox : vReg.bbox,
+    bboxBold: vBold.bbox,
+    bboxItal: vItalReg ? vItalReg.bbox : vReg.bbox,
+    baselineOffset,
+    metrics: {
+      baselineY: baselineOffset,
+      capY: baselineOffset - (mCap.actualBoundingBoxAscent || slotDef.fontSize * 0.72),
+      xY: baselineOffset - (mX.actualBoundingBoxAscent || slotDef.fontSize * 0.50),
+      descY: baselineOffset + (mDesc.actualBoundingBoxDescent || slotDef.fontSize * 0.22)
+    },
+    curX: slotDef.baseX,
+    curY: slotDef.baseY
+  };
+}
+
+export function calibrateBridgeRange(lvl, slots) {
+  let kernMin = -220;
+  let leadMin = -220;
+  if (slots.length < 2) return { kernMin, kernMax: 40, leadMin, leadMax: 40 };
+
+  const s0 = slots[0];
+  const s1 = slots[1];
+  const targetOverlapDepth = BALL_R_NORMAL + 1.5;
+
+  if (lvl.abilities.kerning) {
+    let requiredShift = 180;
+    for (let shift = 20; shift <= 270; shift += 4) {
+      const x0 = s0.baseX + shift / 2;
+      const x1 = s1.baseX - shift / 2;
+      const yMin = Math.max(s0.bbox.minY + s0.baseY, s1.bbox.minY + s1.baseY);
+      const yMax = Math.min(s0.bbox.maxY + s0.baseY, s1.bbox.maxY + s1.baseY);
+      const xMin = Math.max(s0.bbox.minX + x0, s1.bbox.minX + x1);
+      const xMax = Math.min(s0.bbox.maxX + x0, s1.bbox.maxX + x1);
+
+      let maxBridge = -100;
+      if (xMax > xMin && yMax > yMin) {
+        for (let y = yMin; y <= yMax; y += 3) {
+          for (let x = xMin; x <= xMax; x += 3) {
+            const d0 = sampleSDFGrid(s0.sdfReg, x - x0, y - s0.baseY);
+            const d1 = sampleSDFGrid(s1.sdfReg, x - x1, y - s1.baseY);
+            const bridge = Math.min(d0, d1);
+            if (bridge > maxBridge) maxBridge = bridge;
+          }
+        }
+      }
+      if (maxBridge >= targetOverlapDepth) {
+        requiredShift = shift + 16;
+        break;
+      }
+    }
+    const emNeeded = Math.ceil(requiredShift / lvl.kernScalePx / 20) * 20;
+    kernMin = -Math.max(180, Math.min(520, emNeeded));
+  }
+
+  if (lvl.abilities.leading) {
+    let requiredShiftY = 180;
+    for (let shift = 20; shift <= 270; shift += 4) {
+      const y0 = s0.baseY + shift / 2;
+      const y1 = s1.baseY - shift / 2;
+      const yMin = Math.max(s0.bbox.minY + y0, s1.bbox.minY + y1);
+      const yMax = Math.min(s0.bbox.maxY + y0, s1.bbox.maxY + y1);
+      const xMin = Math.max(s0.bbox.minX + s0.baseX, s1.bbox.minX + s1.baseX);
+      const xMax = Math.min(s0.bbox.maxX + s0.baseX, s1.bbox.maxX + s1.baseX);
+
+      let maxBridge = -100;
+      if (xMax > xMin && yMax > yMin) {
+        for (let y = yMin; y <= yMax; y += 3) {
+          for (let x = xMin; x <= xMax; x += 3) {
+            const d0 = sampleSDFGrid(s0.sdfReg, x - s0.baseX, y - y0);
+            const d1 = sampleSDFGrid(s1.sdfReg, x - s1.baseX, y - y1);
+            const bridge = Math.min(d0, d1);
+            if (bridge > maxBridge) maxBridge = bridge;
+          }
+        }
+      }
+      if (maxBridge >= targetOverlapDepth) {
+        requiredShiftY = shift + 16;
+        break;
+      }
+    }
+    const emNeeded = Math.ceil(requiredShiftY / lvl.leadScalePx / 20) * 20;
+    leadMin = -Math.max(160, Math.min(480, emNeeded));
+  }
+
+  return { kernMin, kernMax: 40, leadMin, leadMax: 40 };
+}
+
+export function snapInsideSlot(slot, rx, ry, useBoldForNav) {
+  const { minX, maxX, minY, maxY } = slot.bbox;
+  const cx = (minX + maxX) / 2;
+  const halfW = Math.max(20, (maxX - minX) / 2);
+  const tx = cx + rx * halfW;
+  const ty = minY + ry * (maxY - minY);
+
+  const sdf = useBoldForNav ? slot.sdfBold : slot.sdfReg;
+  let best = { lx: tx, ly: ty };
+  let bestScore = 1e9;
+
+  for (let y = Math.floor(minY) + 4; y <= Math.ceil(maxY) - 4; y += 3) {
+    for (let x = Math.floor(minX) + 4; x <= Math.ceil(maxX) - 4; x += 3) {
+      const d = sampleSDFGrid(sdf, x, y);
+      if (d >= BALL_R_NORMAL + 1.4) {
+        const dist = Math.hypot(x - tx, y - ty);
+        if (dist < bestScore) {
+          bestScore = dist;
+          best = { lx: x, ly: y };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+export function findVariableBonusOrbs(slot, avoidPoints, lvl) {
+  if (!lvl.abilities.extended && !lvl.abilities.italic && !lvl.abilities.bold) return [];
+
+  const mode = (lvl.abilities.extended && slot.wdthSupported)
+    ? 'extended'
+    : ((lvl.abilities.italic && slot.italicSupported) ? 'italic' : 'bold');
+
+  const targetSDF = mode === 'extended' ? slot.sdfExt : (mode === 'italic' ? slot.sdfItalReg : slot.sdfBold);
+  const targetBBox = mode === 'extended' ? slot.bboxExt : (mode === 'italic' ? slot.bboxItal : slot.bboxBold);
+  const minOutsideReg = mode === 'extended' ? -12.0 : (mode === 'italic' ? -8.5 : -4.5);
+
+  const candidates = [];
+  for (let y = Math.floor(targetBBox.minY) + 10; y <= Math.ceil(targetBBox.maxY) - 10; y += 4) {
+    for (let x = Math.floor(targetBBox.minX) + 6; x <= Math.ceil(targetBBox.maxX) - 6; x += 4) {
+      const dReg = sampleSDFGrid(slot.sdfReg, x, y);
+      if (dReg > minOutsideReg) continue;
+      if (mode === 'extended' || mode === 'italic') {
+        const dBold = sampleSDFGrid(slot.sdfBold, x, y);
+        if (dBold > -4.0) continue;
+      }
+      const dTarget = sampleSDFGrid(targetSDF, x, y);
+      const minClearance = mode === 'bold' ? BALL_R_PHYS_SQUEEZE + 1.5 : BALL_R_NORMAL + 0.8;
+      if (dTarget >= minClearance) {
+        const tooClose = avoidPoints.some((p) => Math.hypot(p.lx - x, p.ly - y) < 46);
+        if (!tooClose) {
+          candidates.push({ lx: x, ly: y, score: -dReg * 1.4 + dTarget });
+        }
+      }
+    }
+  }
+
+  if (candidates.length === 0) return [];
+  candidates.sort((a, b) => b.score - a.score);
+  const picked = [candidates[0]];
+  for (let i = 1; i < candidates.length && picked.length < 2; i += 1) {
+    if (Math.hypot(candidates[i].lx - picked[0].lx, candidates[i].ly - picked[0].ly) > 90) {
+      picked.push(candidates[i]);
+    }
+  }
+  return picked.map((p, i) => ({
+    id: `och-${i}`,
+    slotIdx: 0,
+    lx: p.lx,
+    ly: p.ly,
+    requires: mode,
+    taken: false
+  }));
+}
