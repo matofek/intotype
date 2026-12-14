@@ -53,7 +53,7 @@ export const ROUND_POOL = {
       abilities: { bold: false, extended: false, italic: false, kerning: false, leading: false },
       zoom: 3.65,
       slots: [
-        { char: 'S', fontSize: 315, fontFamily: '"Bricolage Grotesque", sans-serif', baseWght: 600, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 0 }
+        { char: 'S', fontSize: 315, fontFamily: '"Bricolage Grotesque", sans-serif', baseWght: 700, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 0 }
       ],
       spawnAnchor: { slot: 0, rx: 0.0, ry: 0.85 },
       anatomyTargets: [
@@ -65,18 +65,18 @@ export const ROUND_POOL = {
       distractorTraits: ['skel_static', 'end_hairline', 'feat_mono_w']
     },
     {
-      id: 's1-a-syne',
+      id: 's1-a-robotoflex',
       stage: 1,
       chapter: '01 · OBJAVOVANIE ZNAKU',
-      title: 'Avantgardná tvarová konštrukcia',
-      fontName: 'Syne',
-      authorMeta: 'Bonjour Monde · 2017 (súčasná tvorba)',
+      title: 'Dvojpodlažný súčasný neogrotesk',
+      fontName: 'Roboto Flex',
+      authorMeta: 'Font Bureau / Google · variabilný neogrotesk',
       mode: 'single',
       anatomyMode: 'discover',
       abilities: { bold: false, extended: false, italic: false, kerning: false, leading: false },
-      zoom: 3.55,
+      zoom: 3.60,
       slots: [
-        { char: 'a', fontSize: 310, fontFamily: '"Syne", sans-serif', baseWght: 650, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 0 }
+        { char: 'a', fontSize: 325, fontFamily: '"Roboto Flex", sans-serif', baseWght: 700, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 0 }
       ],
       spawnAnchor: { slot: 0, rx: -0.30, ry: 0.78 },
       anatomyTargets: [
@@ -84,7 +84,7 @@ export const ROUND_POOL = {
         { id: 't2', slot: 0, termId: 'brusko', rx: -0.55, ry: 0.72 },
         { id: 't3', slot: 0, termId: 'driek', rx: 0.62, ry: 0.65 }
       ],
-      correctTraits: ['skel_shape', 'end_sans', 'feat_double'],
+      correctTraits: ['end_sans', 'cont_mono', 'feat_double'],
       distractorTraits: ['skel_dynamic', 'end_bracket', 'cont_high']
     },
     {
@@ -99,7 +99,7 @@ export const ROUND_POOL = {
       abilities: { bold: false, extended: false, italic: false, kerning: false, leading: false },
       zoom: 3.65,
       slots: [
-        { char: 'g', fontSize: 300, fontFamily: '"JetBrains Mono", monospace', baseWght: 550, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 0 }
+        { char: 'g', fontSize: 305, fontFamily: '"JetBrains Mono", monospace', baseWght: 650, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 0 }
       ],
       spawnAnchor: { slot: 0, rx: -0.25, ry: 0.42 },
       anatomyTargets: [
@@ -184,6 +184,29 @@ export const ROUND_POOL = {
       ],
       correctTraits: ['skel_shape', 'cont_med', 'end_bracket'],
       distractorTraits: ['end_sans', 'end_hairline', 'cont_mono']
+    },
+    {
+      id: 's2-a-syne',
+      stage: 2,
+      chapter: '02 · KONTRAST A VLASOVKY',
+      title: 'Avantgardný kontrast v bezserifovom „a“',
+      fontName: 'Syne',
+      authorMeta: 'Bonjour Monde · 2017 (súčasná tvorba)',
+      mode: 'single',
+      anatomyMode: 'targeted',
+      abilities: { bold: true, extended: false, italic: false, kerning: false, leading: false },
+      zoom: 3.55,
+      slots: [
+        { char: 'a', fontSize: 315, fontFamily: '"Syne", sans-serif', baseWght: 550, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 0 }
+      ],
+      spawnAnchor: { slot: 0, rx: -0.30, ry: 0.78 },
+      anatomyTargets: [
+        { id: 't1', slot: 0, termId: 'obluk', rx: 0.05, ry: 0.15 },
+        { id: 't2', slot: 0, termId: 'brusko', rx: -0.55, ry: 0.72 },
+        { id: 't3', slot: 0, termId: 'driek', rx: 0.62, ry: 0.65 }
+      ],
+      correctTraits: ['skel_shape', 'end_sans', 'feat_double'],
+      distractorTraits: ['skel_dynamic', 'end_bracket', 'cont_mono']
     }
   ],
 

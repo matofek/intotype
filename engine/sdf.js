@@ -357,7 +357,78 @@ export function calibrateBridgeRange(lvl, slots) {
   return { kernMin, kernMax: 40, leadMin, leadMax: 40 };
 }
 
-export function snapInsideSlot(slot, rx, ry, useBoldForNav) {
+function worldToGrid(lx, ly) {
+  const gx = Math.max(1, Math.min(MASK_N - 2, Math.round((lx + WORLD_HALF) * PX_PER_UNIT)));
+  const gy = Math.max(1, Math.min(MASK_N - 2, Math.round((ly + WORLD_HALF) * PX_PER_UNIT)));
+  return { gx, gy };
+}
+
+/**
+ * Flood-fill (BFS) priamo po SDF mriežke: nájde presne tie pixely znaku,
+ * do ktorých sa koliesko dokáže plynulo dokotúľať bez zaseknutia v úzkom hrdle.
+ */
+export function computeReachableMask(slot, seedLx, seedLy, useBoldForNav) {
+  const sdf = useBoldForNav ? slot.sdfBold : slot.sdfReg;
+  // Bez Bold musí koliesko prejsť s polomerom BALL_R_NORMAL (+ bezpečnostná rezerva 0.45);
+  // s Bold prejde cez vlasovky pri BALL_R_PHYS_SQUEEZE.
+  const minClearance = useBoldForNav ? (BALL_R_PHYS_SQUEEZE + 0.35) : (BALL_R_NORMAL + 0.45);
+
+  const total = MASK_N * MASK_N;
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+
+  // Nájdi najbližší priechodný štartovací pixel k seedLx, seedLy
+  const seedG = worldToGrid(seedLx, seedLy);
+  let startIdx = -1;
+  if (sdf[seedG.gy * MASK_N + seedG.gx] >= minClearance) {
+    startIdx = seedG.gy * MASK_N + seedG.gx;
+  } else {
+    let bestD2 = 1e9;
+    for (let y = 2; y < MASK_N - 2; y += 2) {
+      const row = y * MASK_N;
+      for (let x = 2; x < MASK_N - 2; x += 2) {
+        if (sdf[row + x] >= minClearance) {
+          const d2 = (x - seedG.gx) * (x - seedG.gx) + (y - seedG.gy) * (y - seedG.gy);
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            startIdx = row + x;
+          }
+        }
+      }
+    }
+  }
+
+  if (startIdx < 0) return visited;
+
+  let head = 0;
+  let tail = 0;
+  visited[startIdx] = 1;
+  queue[tail++] = startIdx;
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % MASK_N;
+    const y = (idx - x) / MASK_N;
+    if (x <= 1 || x >= MASK_N - 2 || y <= 1 || y >= MASK_N - 2) continue;
+
+    const n1 = idx - 1;
+    if (!visited[n1] && sdf[n1] >= minClearance) { visited[n1] = 1; queue[tail++] = n1; }
+    const n2 = idx + 1;
+    if (!visited[n2] && sdf[n2] >= minClearance) { visited[n2] = 1; queue[tail++] = n2; }
+    const n3 = idx - MASK_N;
+    if (!visited[n3] && sdf[n3] >= minClearance) { visited[n3] = 1; queue[tail++] = n3; }
+    const n4 = idx + MASK_N;
+    if (!visited[n4] && sdf[n4] >= minClearance) { visited[n4] = 1; queue[tail++] = n4; }
+  }
+
+  return visited;
+}
+
+/**
+ * Vyberie štartovací bod zaručene v NAJVÄČŠOM súvislom komponente písmena,
+ * aby koliesko ani bez Bold nikdy neostalo uväznené v malej odrezanej komôrke.
+ */
+export function findBestReachableSpawn(slot, rx, ry, useBoldForNav) {
   const { minX, maxX, minY, maxY } = slot.bbox;
   const cx = (minX + maxX) / 2;
   const halfW = Math.max(20, (maxX - minX) / 2);
@@ -365,22 +436,147 @@ export function snapInsideSlot(slot, rx, ry, useBoldForNav) {
   const ty = minY + ry * (maxY - minY);
 
   const sdf = useBoldForNav ? slot.sdfBold : slot.sdfReg;
-  let best = { lx: tx, ly: ty };
-  let bestScore = 1e9;
+  const minClearance = useBoldForNav ? (BALL_R_PHYS_SQUEEZE + 0.35) : (BALL_R_NORMAL + 0.45);
+  const total = MASK_N * MASK_N;
+  const seen = new Uint8Array(total);
+  const queue = new Int32Array(total);
 
-  for (let y = Math.floor(minY) + 4; y <= Math.ceil(maxY) - 4; y += 3) {
-    for (let x = Math.floor(minX) + 4; x <= Math.ceil(maxX) - 4; x += 3) {
-      const d = sampleSDFGrid(sdf, x, y);
-      if (d >= BALL_R_NORMAL + 1.4) {
-        const dist = Math.hypot(x - tx, y - ty);
-        if (dist < bestScore) {
-          bestScore = dist;
-          best = { lx: x, ly: y };
-        }
+  let largestPixels = null;
+  let largestCount = 0;
+
+  // Zisťujeme súvislé komponenty v kroku 2 px, následne spustíme presný 1 px BFS
+  for (let y = 2; y < MASK_N - 2; y += 3) {
+    const row = y * MASK_N;
+    for (let x = 2; x < MASK_N - 2; x += 3) {
+      const startIdx = row + x;
+      if (seen[startIdx] || sdf[startIdx] < minClearance) continue;
+
+      let head = 0;
+      let tail = 0;
+      seen[startIdx] = 1;
+      queue[tail++] = startIdx;
+      while (head < tail) {
+        const idx = queue[head++];
+        const px = idx % MASK_N;
+        const py = (idx - px) / MASK_N;
+        if (px <= 1 || px >= MASK_N - 2 || py <= 1 || py >= MASK_N - 2) continue;
+
+        const n1 = idx - 1;
+        if (!seen[n1] && sdf[n1] >= minClearance) { seen[n1] = 1; queue[tail++] = n1; }
+        const n2 = idx + 1;
+        if (!seen[n2] && sdf[n2] >= minClearance) { seen[n2] = 1; queue[tail++] = n2; }
+        const n3 = idx - MASK_N;
+        if (!seen[n3] && sdf[n3] >= minClearance) { seen[n3] = 1; queue[tail++] = n3; }
+        const n4 = idx + MASK_N;
+        if (!seen[n4] && sdf[n4] >= minClearance) { seen[n4] = 1; queue[tail++] = n4; }
+      }
+
+      if (tail > largestCount) {
+        largestCount = tail;
+        largestPixels = queue.slice(0, tail);
       }
     }
   }
-  return best;
+
+  if (!largestPixels || largestCount === 0) {
+    return snapInsideSlot(slot, rx, ry, useBoldForNav);
+  }
+
+  // V najväčšom súvislom komponente vyberieme bod najbližší k (tx, ty) s pohodlnou vôľou
+  const prefClear = BALL_R_NORMAL + 1.2;
+  let best = null;
+  let bestDist = 1e9;
+  for (let i = 0; i < largestCount; i += 2) {
+    const idx = largestPixels[i];
+    if (sdf[idx] < prefClear) continue;
+    const px = idx % MASK_N;
+    const py = (idx - px) / MASK_N;
+    const lx = px / PX_PER_UNIT - WORLD_HALF;
+    const ly = py / PX_PER_UNIT - WORLD_HALF;
+    const dist = Math.hypot(lx - tx, ly - ty);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = { lx, ly };
+    }
+  }
+
+  if (best) return best;
+
+  // Fallback na ľubovoľný bod najväčšieho komponentu najbližší k (tx, ty)
+  let fallback = { lx: tx, ly: ty };
+  let fbDist = 1e9;
+  for (let i = 0; i < largestCount; i += 2) {
+    const idx = largestPixels[i];
+    const px = idx % MASK_N;
+    const py = (idx - px) / MASK_N;
+    const lx = px / PX_PER_UNIT - WORLD_HALF;
+    const ly = py / PX_PER_UNIT - WORLD_HALF;
+    const dist = Math.hypot(lx - tx, ly - ty);
+    if (dist < fbDist) {
+      fbDist = dist;
+      fallback = { lx, ly };
+    }
+  }
+  return fallback;
+}
+
+export function isPointReachable(reachableMask, lx, ly) {
+  if (!reachableMask) return true;
+  const { gx, gy } = worldToGrid(lx, ly);
+  return reachableMask[gy * MASK_N + gx] === 1;
+}
+
+export function snapInsideSlot(slot, rx, ry, useBoldForNav, reachableMask = null, avoidPoints = []) {
+  const { minX, maxX, minY, maxY } = slot.bbox;
+  const cx = (minX + maxX) / 2;
+  const halfW = Math.max(20, (maxX - minX) / 2);
+  const tx = cx + rx * halfW;
+  const ty = minY + ry * (maxY - minY);
+
+  const sdf = useBoldForNav ? slot.sdfBold : slot.sdfReg;
+  const minSpotClearance = useBoldForNav ? (BALL_R_PHYS_SQUEEZE + 1.2) : (BALL_R_NORMAL + 0.8);
+
+  let best = null;
+  let bestScore = 1e9;
+
+  for (let y = Math.floor(minY) + 3; y <= Math.ceil(maxY) - 3; y += 2) {
+    for (let x = Math.floor(minX) + 3; x <= Math.ceil(maxX) - 3; x += 2) {
+      if (reachableMask && !isPointReachable(reachableMask, x, y)) continue;
+      const d = sampleSDFGrid(sdf, x, y);
+      if (d < minSpotClearance) continue;
+
+      let penalty = 0;
+      for (let k = 0; k < avoidPoints.length; k += 1) {
+        const distOther = Math.hypot(x - avoidPoints[k].lx, y - avoidPoints[k].ly);
+        if (distOther < 28) penalty += (28 - distOther) * 6;
+      }
+
+      const score = Math.hypot(x - tx, y - ty) + penalty;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { lx: x, ly: y };
+      }
+    }
+  }
+
+  if (best) return best;
+
+  // Bezpečný fallback v dosiahnuteľnej maske bez ohľadu na okrajovú vôľu
+  let fallback = { lx: tx, ly: ty };
+  let fbScore = 1e9;
+  for (let y = Math.floor(minY) + 2; y <= Math.ceil(maxY) - 2; y += 3) {
+    for (let x = Math.floor(minX) + 2; x <= Math.ceil(maxX) - 2; x += 3) {
+      if (reachableMask && !isPointReachable(reachableMask, x, y)) continue;
+      const d = sampleSDFGrid(sdf, x, y);
+      if (d < (useBoldForNav ? 0.6 : BALL_R_NORMAL + 0.35)) continue;
+      const score = Math.hypot(x - tx, y - ty);
+      if (score < fbScore) {
+        fbScore = score;
+        fallback = { lx: x, ly: y };
+      }
+    }
+  }
+  return fallback;
 }
 
 export function findVariableBonusOrbs(slot, avoidPoints, lvl) {

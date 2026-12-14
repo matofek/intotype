@@ -10,6 +10,9 @@ import {
   ensureLevelFontsLoaded,
   buildSlotRuntime,
   calibrateBridgeRange,
+  computeReachableMask,
+  findBestReachableSpawn,
+  isPointReachable,
   snapInsideSlot,
   findVariableBonusOrbs,
   sampleSDFGrid
@@ -213,10 +216,11 @@ export function createGame(elements, callbacks = {}) {
     return chosen;
   }
 
-  function findSingleQuizOrb(lvl, slots, spawnPt, redOrbs) {
+  function findSingleQuizOrb(lvl, slots, spawnPt, redOrbs, reachableMasks) {
     const rawQ = pickQuizForMode(lvl.mode);
     const sIdx = slots.length > 1 ? 1 : 0;
     const sl = slots[sIdx];
+    const rMask = reachableMasks?.[sIdx] || null;
     const sdf = lvl.abilities.bold ? sl.sdfBold : sl.sdfReg;
     const { minX, maxX, minY, maxY } = sl.bbox;
 
@@ -227,10 +231,11 @@ export function createGame(elements, callbacks = {}) {
 
     let best = null;
     let bestScore = -1e9;
-    for (let y = Math.floor(minY) + 12; y <= Math.ceil(maxY) - 12; y += 6) {
-      for (let x = Math.floor(minX) + 12; x <= Math.ceil(maxX) - 12; x += 6) {
+    for (let y = Math.floor(minY) + 10; y <= Math.ceil(maxY) - 10; y += 5) {
+      for (let x = Math.floor(minX) + 10; x <= Math.ceil(maxX) - 10; x += 5) {
+        if (rMask && !isPointReachable(rMask, x, y)) continue;
         const d = sampleSDFGrid(sdf, x, y);
-        if (d < BALL_R_NORMAL + 2.2) continue;
+        if (d < BALL_R_NORMAL + 1.2) continue;
         let minDist = 1e9;
         for (let k = 0; k < avoid.length; k += 1) {
           const dist = Math.hypot(avoid[k].lx - x, avoid[k].ly - y);
@@ -349,8 +354,10 @@ export function createGame(elements, callbacks = {}) {
     state.leadMin = bridge.leadMin;
     state.leadMax = bridge.leadMax;
 
+    const useBoldForNav = Boolean(lvl.abilities.bold);
     const spawnSlot = state.slots[lvl.spawnAnchor.slot];
-    const sp = snapInsideSlot(spawnSlot, lvl.spawnAnchor.rx, lvl.spawnAnchor.ry, false);
+    // Štartovací bod je vždy v najväčšom súvislom komponente písmena (nikdy v odrezanej kapse)
+    const sp = findBestReachableSpawn(spawnSlot, lvl.spawnAnchor.rx, lvl.spawnAnchor.ry, useBoldForNav);
     const bx = spawnSlot.curX + sp.lx;
     const by = spawnSlot.curY + sp.ly;
     state.spawnWorld = { x: bx, y: by, ownerIdx: lvl.spawnAnchor.slot };
@@ -366,13 +373,25 @@ export function createGame(elements, callbacks = {}) {
       spinOmega: 0
     };
 
-    const useBoldForNav = Boolean(lvl.abilities.bold);
+    // Vypočítaj presné BFS masky fyzickej dosiahnuteľnosti pre každý slot
+    const reachableMasks = state.slots.map((sl, sIdx) => {
+      const seed = sIdx === lvl.spawnAnchor.slot
+        ? sp
+        : findBestReachableSpawn(sl, 0, 0.5, useBoldForNav);
+      return computeReachableMask(sl, seed.lx, seed.ly, useBoldForNav);
+    });
+
+    const placedRed = [];
     state.redOrbs = lvl.anatomyTargets.map((t) => {
       const sl = state.slots[t.slot];
-      const snapped = snapInsideSlot(sl, t.rx, t.ry, useBoldForNav);
+      const avoidSameSlot = [
+        ...(t.slot === lvl.spawnAnchor.slot ? [sp] : []),
+        ...placedRed.filter((p) => p.slotIdx === t.slot)
+      ];
+      const snapped = snapInsideSlot(sl, t.rx, t.ry, useBoldForNav, reachableMasks[t.slot], avoidSameSlot);
       const term = getTerm(t.termId);
       const key = orbKey(lvl.id, 'red', t.id);
-      return {
+      const orb = {
         id: t.id,
         key,
         slotIdx: t.slot,
@@ -386,6 +405,8 @@ export function createGame(elements, callbacks = {}) {
         revealTimer: 0,
         wrongCooldown: 0
       };
+      placedRed.push(orb);
+      return orb;
     });
 
     const primarySlot = state.slots[0];
@@ -395,7 +416,7 @@ export function createGame(elements, callbacks = {}) {
       return { ...o, key, taken: state.collectedKeys.has(key) };
     });
 
-    state.quizOrbs = findSingleQuizOrb(lvl, state.slots, sp, state.redOrbs).map((q) => {
+    state.quizOrbs = findSingleQuizOrb(lvl, state.slots, sp, state.redOrbs, reachableMasks).map((q) => {
       const key = orbKey(lvl.id, 'quiz', q.id);
       const done = state.collectedKeys.has(key);
       return { ...q, key, taken: done, answered: done };
