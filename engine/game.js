@@ -95,7 +95,7 @@ export function createGame(elements, callbacks = {}) {
     pausedByDrawer: false,
     paletteKey: 'calm',
     isPseudoFs: false,
-    isTouchDevice: window.matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window),
+    isTouchDevice: window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(hover: none)').matches || window.innerWidth <= 900,
     hapticsOn: true,
 
     // Tilt (Android / iOS)
@@ -141,6 +141,7 @@ export function createGame(elements, callbacks = {}) {
     slots: [],
     spawnWorld: { x: 0, y: 0, ownerIdx: 0 },
     ball: { x: 0, y: 0, vx: 0, vy: 0, ownerIdx: 0, safeX: 0, safeY: 0, spinAngle: 0, spinOmega: 0 },
+    hopCooldown: 0,
     redOrbs: [],
     ochreOrbs: [],
     quizOrbs: [],
@@ -253,7 +254,9 @@ export function createGame(elements, callbacks = {}) {
           if (dist < minDist) minDist = dist;
         }
         if (minDist < 42) continue;
-        const score = minDist + d * 2.2;
+        const idealTrackD = BALL_R_NORMAL + 2.4;
+        const wallPenalty = Math.abs(d - idealTrackD) * 3.0;
+        const score = minDist - wallPenalty;
         if (score > bestScore) {
           bestScore = score;
           best = { lx: x, ly: y };
@@ -599,6 +602,36 @@ export function createGame(elements, callbacks = {}) {
     if (repeatInterval) { clearInterval(repeatInterval); repeatInterval = null; }
   }
 
+  /**
+   * Mikroskopický poskok kolieska (↑ / W):
+   * Odrazí koliesko mierne od steny smerom do vnútra ťahu a nahor po obrazovke,
+   * aby ľahko dosiahlo na body v strede hrubých monolineárnych ťahov.
+   */
+  function triggerMicroHop() {
+    if (state.phase !== 'playing' || state.slots.length === 0 || state.activeQuiz || state.pausedByDrawer) return;
+    if (state.hopCooldown > 0) return;
+
+    const b = state.ball;
+    const eps = 1.25;
+    const nxRaw = sampleWorldSDF(b.x + eps, b.y).d - sampleWorldSDF(b.x - eps, b.y).d;
+    const nyRaw = sampleWorldSDF(b.x, b.y + eps).d - sampleWorldSDF(b.x, b.y - eps).d;
+    const len = Math.hypot(nxRaw, nyRaw);
+
+    // Smer od najbližšej steny do vnútra ťahu
+    const inX = len > 0.08 ? nxRaw / len : 0;
+    const inY = len > 0.08 ? nyRaw / len : 0;
+
+    // Smer „hore na obrazovke“ prepočítaný do súradníc písmena
+    const upX = -Math.sin(state.theta);
+    const upY = -Math.cos(state.theta);
+
+    b.vx = b.vx * 0.55 + inX * 108 + upX * 92;
+    b.vy = b.vy * 0.55 + inY * 108 + upY * 92;
+    state.hopCooldown = 0.34;
+    sound.tick();
+    haptic([8], state.hapticsOn);
+  }
+
   function setItalic(nextItal) {
     const lvl = getLevel();
     if (state.phase !== 'playing' || !lvl?.abilities.italic || state.activeQuiz) return;
@@ -848,6 +881,7 @@ export function createGame(elements, callbacks = {}) {
 
   function stepPhysics(dt) {
     const lvl = getLevel();
+    if (state.hopCooldown > 0) state.hopCooldown = Math.max(0, state.hopCooldown - dt);
     if (!isAltOverviewActive()) {
       state.zoomCur += (state.zoomTarget - state.zoomCur) * Math.min(1, dt * 4.0);
     }
@@ -1016,7 +1050,7 @@ export function createGame(elements, callbacks = {}) {
       const ox = sl.curX + orb.lx * wScale;
       const oy = sl.curY + orb.ly;
 
-      if (Math.hypot(b.x - ox, b.y - oy) < visR + 7.5) {
+      if (Math.hypot(b.x - ox, b.y - oy) < visR + 9.2) {
         if (lvl.anatomyMode === 'targeted' && activeTarget && orb.id !== activeTarget.id) {
           // Žiak narazil na inú časť písmena — ukážeme jej názov ako spätnú väzbu a necháme ho hľadať ďalej!
           if (orb.wrongCooldown <= 0) {
@@ -1090,7 +1124,7 @@ export function createGame(elements, callbacks = {}) {
       const wScale = sl.wdthSupported ? 1 + ((sl.extWdth - 100) / 100) * state.extAmount : 1;
       const qx = sl.curX + qOrb.lx * wScale;
       const qy = sl.curY + qOrb.ly;
-      if (Math.hypot(b.x - qx, b.y - qy) < visR + 7.5) {
+      if (Math.hypot(b.x - qx, b.y - qy) < visR + 9.2) {
         qOrb.taken = true;
         if (state.collectedKeys.has(qOrb.key)) continue;
         state.collectedKeys.add(qOrb.key);
@@ -2098,15 +2132,16 @@ export function createGame(elements, callbacks = {}) {
           return;
         }
 
-        // Bez Alt: ← / → otáčajú písmenom; ↑ / ↓ pripomenú skratku Alt!
+        // Bez Alt: ← / → otáčajú písmenom; ↑ spustí mikroskopický skok; ↓ pripomenie skratku Alt
         if (dir === 'left') keys.left = true;
         else if (dir === 'right') keys.right = true;
+        else if (dir === 'up') triggerMicroHop();
         else {
           sound.wrongNode();
           showToast(
             lvl.abilities.leading
               ? 'PODRŽ [Alt] VĽAVO + ŠÍPKY ↑ / ↓ PRE PREKLAD (LEADING)'
-              : 'PODRŽ [Alt] VĽAVO + ŠÍPKY ← / → PRE RADENIE (KERNING)',
+              : 'PODRŽ [Alt] VĽAVO + ŠÍPKY ← / → PRE RIEDENIE (TRACKING)',
             2.4
           );
         }
@@ -2169,34 +2204,26 @@ export function createGame(elements, callbacks = {}) {
     const sl0 = state.slots[0];
     const showExt = lvl.abilities.extended && (!sl0 || sl0.wdthSupported);
 
-    // Desktop: neklikateľná živá nápoveda fyzických klávesov Alt + šípky (žiadne -20/+20 únikové cesty!)
+    // Desktop: klikateľné aj klávesnicou podsvietené tlačidlá Alt + 4 šípky (ako na mobile)
+    const desktopAltOn = physKeys.alt || isMobileAltActive();
     const desktopShortcutHint = (!state.isTouchDevice && (lvl.abilities.kerning || lvl.abilities.leading))
-      ? (lvl.abilities.kerning
-        ? `
-          <div class="gr-kbd-hint" id="gr-kbd-hint" title="Použi fyzickú klávesnicu: podrž Alt (Option) + šípky ← / →">
-            <span class="gr-micro-lbl">RIEDENIE:</span>
-            <kbd class="gr-kbd" data-kbd="alt">Alt</kbd>
-            <span class="gr-kbd-plus">+</span>
-            <kbd class="gr-kbd" data-kbd="left">←</kbd>
-            <kbd class="gr-kbd" data-kbd="right">→</kbd>
-          </div>
-        `
-        : `
-          <div class="gr-kbd-hint" id="gr-kbd-hint" title="Použi fyzickú klávesnicu: podrž Alt (Option) + šípky ↑ / ↓">
-            <span class="gr-micro-lbl">PREKLAD:</span>
-            <kbd class="gr-kbd" data-kbd="alt">Alt</kbd>
-            <span class="gr-kbd-plus">+</span>
-            <kbd class="gr-kbd" data-kbd="up">↑</kbd>
-            <kbd class="gr-kbd" data-kbd="down">↓</kbd>
-          </div>
-        `)
+      ? `
+        <div class="gr-kbd-hint" id="gr-kbd-hint" title="Drž Alt (Option) + šípky na klávesnici alebo klikni na Alt a šípky">
+          <span class="gr-micro-lbl">${lvl.abilities.kerning ? 'RIEDENIE:' : 'PREKLAD:'}</span>
+          <button type="button" class="gr-kbd ${desktopAltOn ? 'is-lit' : ''}" data-kbd="alt" id="btn-desk-alt">Alt</button>
+          <span class="gr-kbd-plus">+</span>
+          <button type="button" class="gr-kbd ${desktopAltOn && lvl.abilities.kerning ? 'is-lit' : ''}" data-kbd="left" id="btn-desk-left">←</button>
+          <button type="button" class="gr-kbd ${desktopAltOn && lvl.abilities.leading ? 'is-lit' : ''}" data-kbd="up" id="btn-desk-up">↑</button>
+          <button type="button" class="gr-kbd ${desktopAltOn && lvl.abilities.leading ? 'is-lit' : ''}" data-kbd="down" id="btn-desk-down">↓</button>
+          <button type="button" class="gr-kbd ${desktopAltOn && lvl.abilities.kerning ? 'is-lit' : ''}" data-kbd="right" id="btn-desk-right">→</button>
+        </div>
+      `
       : '';
 
     if (dockLeft) {
-      // Na mobile sú šípky hore v klávesovom kríži (.gr-touch-pad), v dolnom docku neduplikujeme ← →
       const rotBtnsHtml = state.isTouchDevice
         ? ''
-        : '<button type="button" class="btn" id="btn-gr-rot-l">←</button><button type="button" class="btn" id="btn-gr-rot-r">→</button>';
+        : '<button type="button" class="btn" id="btn-gr-rot-l" title="Otočiť doľava [← / A]">←</button><button type="button" class="btn" id="btn-gr-rot-r" title="Otočiť doprava [→ / D]">→</button><button type="button" class="btn" id="btn-gr-hop" title="Mikroskopický skok od steny [↑ / W]">↑ SKOK</button>';
 
       dockLeft.innerHTML = `
         ${rotBtnsHtml}
@@ -2208,17 +2235,32 @@ export function createGame(elements, callbacks = {}) {
 
       bindHoldBtn(dockLeft.querySelector('#btn-gr-rot-l'), 'left');
       bindHoldBtn(dockLeft.querySelector('#btn-gr-rot-r'), 'right');
+      dockLeft.querySelector('#btn-gr-hop')?.addEventListener('click', triggerMicroHop);
       bindHoldBtn(dockLeft.querySelector('#btn-gr-bold'), 'bold');
       bindHoldBtn(dockLeft.querySelector('#btn-gr-ext'), 'extended');
       dockLeft.querySelector('#btn-gr-ital')?.addEventListener('click', () => setItalic(!state.isItalic));
-      dockLeft.querySelector('#gr-kbd-hint')?.addEventListener('click', () => {
-        sound.wrongNode();
-        showToast(
-          lvl.abilities.kerning
-            ? 'POUŽI KLÁVESNICU: PODRŽ Alt (Option) + ŠÍPKY ← / →'
-            : 'POUŽI KLÁVESNICU: PODRŽ Alt (Option) + ŠÍPKY ↑ / ↓',
-          2.6
-        );
+
+      // Klikateľné desktopové Alt + 4 šípky
+      dockLeft.querySelector('#btn-desk-alt')?.addEventListener('click', () => {
+        state.mobileAltSticky = !state.mobileAltSticky;
+        sound.tick();
+        syncUI();
+      });
+      dockLeft.querySelector('#btn-desk-left')?.addEventListener('click', () => {
+        if (!desktopAltOn) { showToast('NAJPRV STLAČ / DRŽ Alt (Option) + ←', 2.0); return; }
+        if (lvl.abilities.kerning) adjustKerning(-20);
+      });
+      dockLeft.querySelector('#btn-desk-right')?.addEventListener('click', () => {
+        if (!desktopAltOn) { showToast('NAJPRV STLAČ / DRŽ Alt (Option) + →', 2.0); return; }
+        if (lvl.abilities.kerning) adjustKerning(20);
+      });
+      dockLeft.querySelector('#btn-desk-up')?.addEventListener('click', () => {
+        if (!desktopAltOn) { triggerMicroHop(); return; }
+        if (lvl.abilities.leading) adjustLeading(-20);
+      });
+      dockLeft.querySelector('#btn-desk-down')?.addEventListener('click', () => {
+        if (!desktopAltOn) { showToast('NAJPRV STLAČ / DRŽ Alt (Option) + ↓', 2.0); return; }
+        if (lvl.abilities.leading) adjustLeading(20);
       });
     }
 
@@ -2307,12 +2349,17 @@ export function createGame(elements, callbacks = {}) {
       keys.right = true;
       if (e.key === 'ArrowRight') { physKeys.right = true; updateKeycapLights(); }
     }
-    else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && lvl.abilities.leading) {
+    else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+      e.preventDefault();
+      if (e.key === 'ArrowUp') { physKeys.up = true; updateKeycapLights(); }
+      triggerMicroHop();
+    }
+    else if (e.key === 'ArrowDown' && lvl.abilities.leading) {
       e.preventDefault();
       sound.wrongNode();
       showToast('PRE PREKLAD (LEADING) PODRŽ Alt (Option) + ŠÍPKY ↑ / ↓', 2.4);
     }
-    else if ((e.key === 'q' || e.key === 'Q' || e.key === 'w' || e.key === 'W') && (lvl.abilities.kerning || lvl.abilities.leading)) {
+    else if ((e.key === 'q' || e.key === 'Q') && (lvl.abilities.kerning || lvl.abilities.leading)) {
       e.preventDefault();
       sound.wrongNode();
       showToast(
@@ -2375,10 +2422,33 @@ export function createGame(elements, callbacks = {}) {
     updateKeycapLights();
   };
 
+  let touchDetectedEver = false;
+  const detectTouchUI = () => (
+    touchDetectedEver ||
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.matchMedia('(hover: none)').matches ||
+    window.innerWidth <= 900
+  );
+
+  const onFirstTouch = () => {
+    if (!touchDetectedEver) {
+      touchDetectedEver = true;
+      if (!state.isTouchDevice) {
+        state.isTouchDevice = true;
+        syncUI();
+      }
+    }
+  };
+
   const onResize = () => {
-    state.isTouchDevice = window.matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
+    const nextTouch = detectTouchUI();
+    if (nextTouch !== state.isTouchDevice) {
+      state.isTouchDevice = nextTouch;
+      syncUI();
+    } else {
+      renderTouchPad();
+    }
     resizeCanvas();
-    renderTouchPad();
     if (state.tiltEnabled) state.tiltCalibrated = false;
   };
 
@@ -2405,6 +2475,7 @@ export function createGame(elements, callbacks = {}) {
     btnReset?.addEventListener('click', resetBallToSpawn);
     btnFsInner?.addEventListener('click', toggleFullscreen);
 
+    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);

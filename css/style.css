@@ -797,3 +797,174 @@ html, body {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ==========================================================================
+   LIVE DESKTOP KEYCAP HINT (Alt + Arrows) & MOBILE KEYBOARD PAD (v1.2)
+   ========================================================================== */
+
+.gr-kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  background-color: rgba(24, 24, 23, 0.88);
+  border: 1px solid rgba(209, 50, 35, 0.52);
+  cursor: help;
+}
+
+.gr-kbd-plus {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgba(229, 225, 216, 0.56);
+}
+
+.gr-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background-color: rgba(243, 241, 236, 0.10);
+  border: 1px solid rgba(243, 241, 236, 0.34);
+  border-bottom-width: 2px;
+  color: #F3F1EC;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background-color 0.08s ease, border-color 0.08s ease, transform 0.08s ease;
+}
+
+.gr-kbd.is-lit {
+  background-color: var(--swiss-red);
+  border-color: var(--swiss-red);
+  color: #FAF9F5;
+  transform: translateY(1px);
+}
+
+/* --- Mobile On-Screen Keyboard Pad (Left Alt + Right Inverted-T Arrow Cross) --- */
+.gr-touch-pad {
+  position: absolute;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.gr-touch-pad[hidden] {
+  display: none;
+}
+
+.gr-touch-left,
+.gr-touch-right {
+  pointer-events: auto;
+}
+
+.gr-keycap-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 46px;
+  padding: 6px;
+  border-radius: 7px;
+  background-color: rgba(24, 24, 23, 0.84);
+  border: 1px solid rgba(243, 241, 236, 0.30);
+  border-bottom-width: 3px;
+  color: #F3F1EC;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 0.08s ease, border-color 0.08s ease, opacity 0.12s ease;
+}
+
+.gr-keycap-btn:active {
+  transform: translateY(1px);
+  background-color: #E5E1D8;
+  color: #181817;
+}
+
+.gr-alt-key {
+  min-width: 74px;
+  min-height: 54px;
+  padding: 6px 10px;
+}
+
+.gr-key-main {
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.gr-key-sub {
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  margin-top: 2px;
+}
+
+.gr-alt-key.is-active {
+  background-color: var(--swiss-red);
+  border-color: var(--swiss-red);
+  color: #FAF9F5;
+}
+
+.gr-alt-key.is-active .gr-key-sub {
+  opacity: 1;
+}
+
+.gr-dpad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(2, 46px);
+  gap: 6px;
+  grid-template-areas:
+    ". up ."
+    "left down right";
+}
+
+.gr-arrow-up { grid-area: up; }
+.gr-arrow-left { grid-area: left; }
+.gr-arrow-down { grid-area: down; }
+.gr-arrow-right { grid-area: right; }
+
+.gr-dpad-pair {
+  display: flex;
+  gap: 8px;
+}
+
+.gr-keycap-btn.is-dim {
+  opacity: 0.42;
+}
+
+.gr-keycap-btn.is-alt-ready {
+  opacity: 1;
+  border-color: var(--swiss-red);
+  background-color: rgba(209, 50, 35, 0.28);
+  color: #FAF9F5;
+}
+
+.gr-keycap-btn.is-alt-ready:active {
+  background-color: var(--swiss-red);
+  color: #FAF9F5;
+}
+
+@media (max-width: 760px) {
+  /* Keď sa na mobile otvorí panel diagnostiky alebo kvíz, posunieme ho nad klávesový kríž */
+  .gr-corner-panel,
+  .gr-corner-panel.is-quiz {
+    bottom: calc(174px + env(safe-area-inset-bottom, 0px));
+    max-height: 46%;
+  }
+}

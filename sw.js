@@ -1,4 +1,4 @@
-const CACHE_NAME = 'glyph-roll-v2';
+const CACHE_NAME = 'glyph-roll-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
