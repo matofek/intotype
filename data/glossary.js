@@ -210,7 +210,7 @@ export const GLOSSARY = {
     sk: 'riedenie / prestrkávanie',
     en: 'tracking',
     group: 'mikrotypografia',
-    def: 'Plošné zväčšovanie alebo zmenšovanie medziznakových medzier v celom slove alebo odseku.'
+    def: 'Plošné zväčšovanie alebo zmenšovanie medziznakových medzier v celom označenom slove alebo odseku (v InDesigne cez Alt + ←/→).'
   },
   preklad: {
     sk: 'preklad riadkov',

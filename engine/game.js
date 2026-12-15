@@ -21,8 +21,7 @@ import {
   haptic,
   requestWakeLock,
   releaseWakeLock,
-  mapOrientationToScreen,
-  bindCanvasPinchGestures
+  mapOrientationToScreen
 } from './input.js';
 
 const PALETTES = {
@@ -80,9 +79,14 @@ export function createGame(elements, callbacks = {}) {
   let lastTs = 0;
   let loadToken = 0;
   let orientHandler = null;
-  let unbindPinch = null;
+  let touchPadEl = null;
+  let repeatTimeout = null;
+  let repeatInterval = null;
+  let altPressTs = 0;
+  let arrowUsedDuringAlt = false;
 
   const keys = { left: false, right: false, bold: false, extended: false };
+  const physKeys = { alt: false, left: false, right: false, up: false, down: false };
 
   const state = {
     campaign: [],
@@ -105,9 +109,12 @@ export function createGame(elements, callbacks = {}) {
     tiltX: 0,
     tiltY: 0,
 
-    // Axes & Camera
+    // Axes & Camera (vrátane odstupu od monitora pri podržaní Alt)
     theta: 0,
     omega: 0,
+    rotCur: 0,
+    pivotCurX: 0,
+    pivotCurY: 0,
     zoomCur: 3.65,
     zoomTarget: 3.65,
     extAmount: 0.0,
@@ -125,6 +132,10 @@ export function createGame(elements, callbacks = {}) {
     leadMin: -220,
     leadMax: 40,
     leadTimer: 0,
+    slotsOverlapping: false,
+    overlapCenter: null,
+    mobileAltHeld: false,
+    mobileAltSticky: false,
 
     // Entities
     slots: [],
@@ -320,6 +331,11 @@ export function createGame(elements, callbacks = {}) {
     state.kernTimer = 0;
     state.leadEm = 0;
     state.leadTimer = 0;
+    state.slotsOverlapping = false;
+    state.overlapCenter = null;
+    state.mobileAltHeld = false;
+    state.mobileAltSticky = false;
+    stopArrowRepeat();
     state.pickedTags = [];
     state.diagMessage = '';
     state.diagTries = 0;
@@ -329,7 +345,7 @@ export function createGame(elements, callbacks = {}) {
 
     if (lvl.abilities.bold) recordTerm('variabilne_pisma');
     if (lvl.abilities.italic) recordTerm('stojate_italika');
-    if (lvl.abilities.kerning) recordTerm('radenie');
+    if (lvl.abilities.kerning) { recordTerm('radenie'); recordTerm('riedenie'); }
     if (lvl.abilities.leading) recordTerm('preklad');
 
     // Zdieľané účiarie pre dvojicu znakov v slove
@@ -361,6 +377,9 @@ export function createGame(elements, callbacks = {}) {
     const bx = spawnSlot.curX + sp.lx;
     const by = spawnSlot.curY + sp.ly;
     state.spawnWorld = { x: bx, y: by, ownerIdx: lvl.spawnAnchor.slot };
+    state.pivotCurX = bx;
+    state.pivotCurY = by;
+    state.rotCur = 0;
     state.ball = {
       x: bx,
       y: by,
@@ -442,6 +461,11 @@ export function createGame(elements, callbacks = {}) {
     state.kernTimer = 0;
     state.leadEm = 0;
     state.leadTimer = 0;
+    state.slotsOverlapping = false;
+    state.overlapCenter = null;
+    state.mobileAltHeld = false;
+    state.mobileAltSticky = false;
+    stopArrowRepeat();
     state.theta = 0;
     state.omega = 0;
     state.slots.forEach((sl) => {
@@ -468,39 +492,111 @@ export function createGame(elements, callbacks = {}) {
   // OVLÁDANIE REZOV, RADENIA (KERNING), PREKLADU (LEADING) A NÁKLONU
   // =========================================================================
 
+  function sampleSlotSDF(sl, lx, ly, bAmt = state.boldAmount, eAmt = state.extAmount, ital = state.isItalic) {
+    const useItal = ital && sl.italicSupported;
+    const sReg = useItal ? sl.sdfItalReg : sl.sdfReg;
+    const sBold = useItal ? sl.sdfItalBold : sl.sdfBold;
+    const d00 = sampleSDFGrid(sReg, lx, ly);
+    const d10 = sampleSDFGrid(sBold, lx, ly);
+
+    if (sl.wdthSupported && eAmt > 0.001) {
+      const sExt = useItal ? sl.sdfItalExt : sl.sdfExt;
+      const sBoldExt = useItal ? sl.sdfItalBoldExt : sl.sdfBoldExt;
+      const d01 = sampleSDFGrid(sExt, lx, ly);
+      const d11 = sampleSDFGrid(sBoldExt, lx, ly);
+      const top = d00 + (d10 - d00) * bAmt;
+      const bot = d01 + (d11 - d01) * bAmt;
+      return top + (bot - top) * eAmt;
+    }
+    return d00 + (d10 - d00) * bAmt;
+  }
+
   function sampleWorldSDF(wx, wy, bAmt = state.boldAmount, eAmt = state.extAmount, ital = state.isItalic) {
     let bestD = -1e6;
     let bestIdx = state.ball.ownerIdx;
 
     for (let i = 0; i < state.slots.length; i += 1) {
       const sl = state.slots[i];
-      const lx = wx - sl.curX;
-      const ly = wy - sl.curY;
-      const useItal = ital && sl.italicSupported;
-      const sReg = useItal ? sl.sdfItalReg : sl.sdfReg;
-      const sBold = useItal ? sl.sdfItalBold : sl.sdfBold;
-      const d00 = sampleSDFGrid(sReg, lx, ly);
-      const d10 = sampleSDFGrid(sBold, lx, ly);
-
-      let d;
-      if (sl.wdthSupported && eAmt > 0.001) {
-        const sExt = useItal ? sl.sdfItalExt : sl.sdfExt;
-        const sBoldExt = useItal ? sl.sdfItalBoldExt : sl.sdfBoldExt;
-        const d01 = sampleSDFGrid(sExt, lx, ly);
-        const d11 = sampleSDFGrid(sBoldExt, lx, ly);
-        const top = d00 + (d10 - d00) * bAmt;
-        const bot = d01 + (d11 - d01) * bAmt;
-        d = top + (bot - top) * eAmt;
-      } else {
-        d = d00 + (d10 - d00) * bAmt;
-      }
-
+      const d = sampleSlotSDF(sl, wx - sl.curX, wy - sl.curY, bAmt, eAmt, ital);
       if (d > bestD) {
         bestD = d;
         bestIdx = i;
       }
     }
     return { d: bestD, ownerIdx: bestIdx };
+  }
+
+  /**
+   * Skutočná geometrická detekcia prekryvu / kolízie dvoch znakov priamo cez ich SDF.
+   * Funguje presne bez ohľadu na font, kurzívu či šírku (žiadne odhadnuté fixné prahy).
+   */
+  function updateSlotOverlapState() {
+    const lvl = getLevel();
+    if (!lvl || state.slots.length < 2 || (!lvl.abilities.kerning && !lvl.abilities.leading)) {
+      state.slotsOverlapping = false;
+      state.overlapCenter = null;
+      return;
+    }
+
+    const pad = 14;
+    let count = 0;
+    let sumX = 0;
+    let sumY = 0;
+
+    for (let i = 0; i < state.slots.length; i += 1) {
+      const s0 = state.slots[i];
+      for (let j = i + 1; j < state.slots.length; j += 1) {
+        const s1 = state.slots[j];
+        const xMin = Math.max(s0.bbox.minX - pad + s0.curX, s1.bbox.minX - pad + s1.curX);
+        const xMax = Math.min(s0.bbox.maxX + pad + s0.curX, s1.bbox.maxX + pad + s1.curX);
+        const yMin = Math.max(s0.bbox.minY - pad + s0.curY, s1.bbox.minY - pad + s1.curY);
+        const yMax = Math.min(s0.bbox.maxY + pad + s0.curY, s1.bbox.maxY + pad + s1.curY);
+        if (xMax <= xMin || yMax <= yMin) continue;
+
+        for (let y = yMin; y <= yMax; y += 5) {
+          for (let x = xMin; x <= xMax; x += 5) {
+            const d0 = sampleSlotSDF(s0, x - s0.curX, y - s0.curY);
+            if (d0 <= 0.25) continue;
+            const d1 = sampleSlotSDF(s1, x - s1.curX, y - s1.curY);
+            if (d1 > 0.25) {
+              count += 1;
+              sumX += x;
+              sumY += y;
+            }
+          }
+        }
+      }
+    }
+
+    const wasOverlapping = state.slotsOverlapping;
+    const nowOverlapping = count >= 2;
+    state.slotsOverlapping = nowOverlapping;
+    state.overlapCenter = nowOverlapping ? { x: sumX / count, y: sumY / count } : null;
+
+    if (!wasOverlapping && nowOverlapping && state.phase === 'playing') {
+      sound.wrongNode();
+      haptic([24], state.hapticsOn);
+      const msg = lvl.abilities.kerning
+        ? '⚠ KOLÍZIA ZNAKOV! Znaky sa prekrývajú — porucha sadzby (návrat o 10 s)'
+        : '⚠ NEGATÍVNY PREKLAD! Doťahy sa prekrývajú — porucha sadzby (návrat o 10 s)';
+      showToast(msg, 3.2);
+    }
+  }
+
+  function isAltOverviewActive() {
+    const lvl = getLevel();
+    if (!lvl || state.phase !== 'playing') return false;
+    if (!lvl.abilities.kerning && !lvl.abilities.leading) return false;
+    return physKeys.alt || isMobileAltActive();
+  }
+
+  function isMobileAltActive() {
+    return state.mobileAltHeld || state.mobileAltSticky;
+  }
+
+  function stopArrowRepeat() {
+    if (repeatTimeout) { clearTimeout(repeatTimeout); repeatTimeout = null; }
+    if (repeatInterval) { clearInterval(repeatInterval); repeatInterval = null; }
   }
 
   function setItalic(nextItal) {
@@ -704,7 +800,7 @@ export function createGame(elements, callbacks = {}) {
       state.kernTimer = Math.max(0, state.kernTimer - dt);
       if (state.kernTimer === 0) {
         state.kernEm = 0;
-        showToast('RADENIE SA VRÁTILO DO ČITATEĽNEJ SADZBY (0 EM)', 2.0);
+        showToast('RIEDENIE SA VRÁTILO DO PÔVODNÉHO STAVU (0 EM)', 2.0);
       }
     }
 
@@ -717,16 +813,20 @@ export function createGame(elements, callbacks = {}) {
     }
 
     const lerpRate = Math.min(1, dt * 8.5);
+    const nSlots = state.slots.length;
+    const midIdx = (nSlots - 1) / 2;
+
     state.slots.forEach((sl, idx) => {
       let targetX = sl.baseX;
       let targetY = sl.baseY;
-      if (lvl.abilities.kerning && state.slots.length === 2) {
-        const halfShift = (state.kernEm * lvl.kernScalePx) / 2;
-        targetX = idx === 0 ? sl.baseX - halfShift : sl.baseX + halfShift;
+      if (lvl.abilities.kerning && nSlots >= 2) {
+        const deltaGap = state.kernEm * lvl.kernScalePx;
+        targetX = sl.baseX + (idx - midIdx) * deltaGap;
       }
-      if (lvl.abilities.leading && state.slots.length === 2) {
+      if (lvl.abilities.leading && nSlots >= 2) {
+        const row = sl.row ?? (idx === 0 ? 0 : 1);
         const halfShiftY = (state.leadEm * lvl.leadScalePx) / 2;
-        targetY = idx === 0 ? sl.baseY - halfShiftY : sl.baseY + halfShiftY;
+        targetY = row === 0 ? sl.baseY - halfShiftY : sl.baseY + halfShiftY;
       }
       sl.curX += (targetX - sl.curX) * lerpRate;
       sl.curY += (targetY - sl.curY) * lerpRate;
@@ -742,11 +842,15 @@ export function createGame(elements, callbacks = {}) {
       state.ball.safeX += dx;
       state.ball.safeY += dy;
     }
+
+    updateSlotOverlapState();
   }
 
   function stepPhysics(dt) {
     const lvl = getLevel();
-    state.zoomCur += (state.zoomTarget - state.zoomCur) * Math.min(1, dt * 4.0);
+    if (!isAltOverviewActive()) {
+      state.zoomCur += (state.zoomTarget - state.zoomCur) * Math.min(1, dt * 4.0);
+    }
     if (state.toastTimer > 0) state.toastTimer = Math.max(0, state.toastTimer - dt);
 
     if (state.phase !== 'playing' || state.slots.length === 0 || state.activeQuiz || state.pausedByDrawer) return;
@@ -1040,6 +1144,7 @@ export function createGame(elements, callbacks = {}) {
 
     const panelOpen = (Boolean(state.activeQuiz) || (canDiagnose() && !state.diagCollapsed)) && state.phase === 'playing';
     const isRevealed = state.phase === 'won' || state.phase === 'all_won';
+    const altOverview = isAltOverviewActive();
     const camX = (panelOpen && W > 760) ? W * 0.40 : W * 0.50;
     const camY = H * (isRevealed ? 0.50 : 0.52);
 
@@ -1055,10 +1160,30 @@ export function createGame(elements, callbacks = {}) {
 
     const b = state.ball;
     const lvl = getLevel();
-    const pivotX = isRevealed ? 0 : b.x;
-    const pivotY = isRevealed ? 0 : b.y;
-    const rot = isRevealed ? 0 : state.theta;
-    const baseFit = Math.min(W, H) / 430;
+
+    // Plynulý odstup od monitora pri podržaní Alt (ukáže celé 4-písmenové slovo alebo oba riadky)
+    const targetPivotX = (isRevealed || altOverview) ? 0 : b.x;
+    const targetPivotY = (isRevealed || altOverview) ? 0 : b.y;
+    const targetRot = (isRevealed || altOverview) ? 0 : state.theta;
+    const desiredZoom = isRevealed
+      ? (lvl.mode === 'single' ? 1.05 : 0.88)
+      : (altOverview ? (lvl.overviewZoom || 1.12) : state.zoomTarget);
+
+    state.pivotCurX += (targetPivotX - state.pivotCurX) * 0.16;
+    state.pivotCurY += (targetPivotY - state.pivotCurY) * 0.16;
+    state.zoomCur += (desiredZoom - state.zoomCur) * 0.16;
+
+    // Najkratšia uhlová interpolácia pre plynulé zrovnanie do vodorovnej čítacej polohy
+    const rotDiff = Math.atan2(Math.sin(targetRot - state.rotCur), Math.cos(targetRot - state.rotCur));
+    state.rotCur += rotDiff * 0.18;
+
+    const pivotX = state.pivotCurX;
+    const pivotY = state.pivotCurY;
+    const rot = state.rotCur;
+    // Pri celkovom pohľade na slovo prispôsobíme pomer aj úzkej mobilnej obrazovke na výšku
+    const baseFit = altOverview
+      ? Math.min(W / 470, H / 410)
+      : (Math.min(W, H) / 430);
     const zoom = state.zoomCur * baseFit;
 
     ctx.save();
@@ -1277,6 +1402,23 @@ export function createGame(elements, callbacks = {}) {
       ctx.restore();
     });
 
+    // 5b. Pulzujúce červené zvýraznenie presného miesta kolízie / prekryvu znakov
+    if (state.slotsOverlapping && state.overlapCenter && state.phase === 'playing') {
+      const oc = state.overlapCenter;
+      const pulse = 1 + Math.sin(now * 2.4) * 0.16;
+      ctx.save();
+      ctx.translate(oc.x, oc.y);
+      ctx.beginPath();
+      ctx.arc(0, 0, 14 * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(209, 50, 35, 0.20)';
+      ctx.fill();
+      ctx.strokeStyle = pal.accentRed;
+      ctx.lineWidth = 1.6 / zoom;
+      ctx.setLineDash([4 / zoom, 3 / zoom]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 6. Minimalistické otočné koliesko (bez obrysu; červená bodka menšia než vnútorná stredová)
     const visR = getCurrentVisualRadius();
     ctx.save();
@@ -1404,8 +1546,8 @@ export function createGame(elements, callbacks = {}) {
         ctx.font = '600 10.5px "IBM Plex Mono", monospace';
         ctx.fillStyle = pal.accentOchre;
         const bridgeHint = lvl.abilities.kerning
-          ? '→ CIEĽ V DRUHOM ZNAKU: STIAHNI RADENIE (ALT+← / PINCH)'
-          : '→ CIEĽ V DRUHOM RIADKU: ZNÍŽ PREKLAD (ALT+↑ / PINCH)';
+          ? '→ CIEĽ V ĎALŠOM ZNAKU SLOVA: PODRŽ Alt (ODSTUP) + ←'
+          : '→ CIEĽ V DRUHOM RIADKU: PODRŽ Alt (ODSTUP) + ↑';
         ctx.fillText(bridgeHint, 16, nextHudY);
         nextHudY += 18;
       }
@@ -1421,41 +1563,78 @@ export function createGame(elements, callbacks = {}) {
       });
     }
 
-    // Živý ukazovateľ Radenia (Kerning) / Prekladu (Leading) + jasné varovanie poruchy sadzby (Možnosť B)
+    // Živý ukazovateľ Radenia (Kerning) / Prekladu (Leading) napojený na REÁLNU kolíziu znakov
     ctx.font = '600 11px "IBM Plex Mono", monospace';
     if (lvl.abilities.kerning) {
       nextHudY += 6;
-      const inFault = state.kernEm <= -60;
-      ctx.fillStyle = inFault ? pal.accentRed : 'rgba(216, 212, 202, 0.82)';
-      ctx.fillText(`RADENIE (KERNING): ${state.kernEm} / 1000 EM`, 16, nextHudY);
+      const inFault = state.slotsOverlapping;
+      ctx.fillStyle = inFault ? pal.accentRed : 'rgba(216, 212, 202, 0.84)';
+      ctx.fillText(`RIEDENIE (TRACKING): ${state.kernEm > 0 ? '+' : ''}${state.kernEm} / 1000 EM`, 16, nextHudY);
       if (state.kernTimer > 0) {
-        ctx.fillStyle = pal.accentRed;
+        ctx.fillStyle = inFault ? pal.accentRed : pal.accentOchre;
         const warn = inFault
-          ? `⚠ KOLÍZIA ZNAKOV · NÁVRAT O ${state.kernTimer.toFixed(1)} s`
+          ? `⚠ PREKRYV ZNAKOV (KOLÍZIA) · NÁVRAT O ${state.kernTimer.toFixed(1)} s`
           : `NÁVRAT NA 0 EM O ${state.kernTimer.toFixed(1)} s`;
         ctx.fillText(warn, 16, nextHudY + 17);
         ctx.fillStyle = 'rgba(216, 212, 202, 0.16)';
         ctx.fillRect(16, nextHudY + 24, 160, 5);
-        ctx.fillStyle = pal.accentRed;
+        ctx.fillStyle = inFault ? pal.accentRed : pal.accentOchre;
         ctx.fillRect(16, nextHudY + 24, Math.round(160 * (state.kernTimer / 10)), 5);
       }
     }
     if (lvl.abilities.leading) {
       nextHudY += 6;
-      const inFault = state.leadEm <= -50;
-      ctx.fillStyle = inFault ? pal.accentRed : 'rgba(216, 212, 202, 0.82)';
+      const inFault = state.slotsOverlapping;
+      ctx.fillStyle = inFault ? pal.accentRed : 'rgba(216, 212, 202, 0.84)';
       ctx.fillText(`PREKLAD (LEADING): ${state.leadEm > 0 ? '+' : ''}${state.leadEm}`, 16, nextHudY);
       if (state.leadTimer > 0) {
-        ctx.fillStyle = pal.accentRed;
+        ctx.fillStyle = inFault ? pal.accentRed : pal.accentOchre;
         const warn = inFault
           ? `⚠ NEGATÍVNY PREKLAD (KOLÍZIA) · NÁVRAT O ${state.leadTimer.toFixed(1)} s`
           : `NÁVRAT DO NORMÁLU O ${state.leadTimer.toFixed(1)} s`;
         ctx.fillText(warn, 16, nextHudY + 17);
         ctx.fillStyle = 'rgba(216, 212, 202, 0.16)';
         ctx.fillRect(16, nextHudY + 24, 160, 5);
-        ctx.fillStyle = pal.accentRed;
+        ctx.fillStyle = inFault ? pal.accentRed : pal.accentOchre;
         ctx.fillRect(16, nextHudY + 24, Math.round(160 * (state.leadTimer / 10)), 5);
       }
+    }
+
+    // Indikátor odstupu od monitora pri podržaní klávesu Alt
+    if (altOverview && !state.slotsOverlapping && state.phase === 'playing' && !(state.toastTimer > 0 && state.toast)) {
+      const ovTxt = lvl.abilities.kerning
+        ? '👁 ODSTUP OD MONITORA (Alt) · RIEDENIE CELÉHO SLOVA (← / →)'
+        : '👁 ODSTUP OD MONITORA (Alt) · PREKLAD OBOCH RIADKOV (↑ / ↓)';
+      ctx.font = '600 11px "IBM Plex Mono", monospace';
+      const tw = ctx.measureText(ovTxt).width;
+      const boxW = Math.min(W - 24, tw + 26);
+      const boxX = Math.max(12, Math.min(W - boxW - 12, camX - boxW / 2));
+      const boxY = W < 640 ? 48 : 14;
+      ctx.fillStyle = 'rgba(46, 138, 125, 0.90)';
+      ctx.fillRect(boxX, boxY, boxW, 26);
+      ctx.fillStyle = '#FAF9F5';
+      ctx.textAlign = 'center';
+      ctx.fillText(ovTxt, boxX + boxW / 2, boxY + 17, boxW - 14);
+      ctx.textAlign = 'left';
+    }
+
+    // Neprehliadnuteľný červený banner pri fyzickom prekryve znakov (keď nebeží toast)
+    if (state.slotsOverlapping && state.phase === 'playing' && !(state.toastTimer > 0 && state.toast)) {
+      const remain = lvl.abilities.kerning ? state.kernTimer : state.leadTimer;
+      const bannerTxt = lvl.abilities.kerning
+        ? `⚠ KOLÍZIA ZNAKOV · PORUCHA SADZBY (NÁVRAT O ${remain.toFixed(1)} s)`
+        : `⚠ NEGATÍVNY PREKLAD · KOLÍZIA DOŤAHOV (NÁVRAT O ${remain.toFixed(1)} s)`;
+      ctx.font = '700 11px "IBM Plex Mono", monospace';
+      const tw = ctx.measureText(bannerTxt).width;
+      const boxW = Math.min(W - 24, tw + 26);
+      const boxX = Math.max(12, Math.min(W - boxW - 12, camX - boxW / 2));
+      const boxY = W < 640 ? 48 : 14;
+      ctx.fillStyle = 'rgba(209, 50, 35, 0.90)';
+      ctx.fillRect(boxX, boxY, boxW, 26);
+      ctx.fillStyle = '#FAF9F5';
+      ctx.textAlign = 'center';
+      ctx.fillText(bannerTxt, boxX + boxW / 2, boxY + 17, boxW - 14);
+      ctx.textAlign = 'left';
     }
 
     // Spodná lišta variabilných osí (nad dockom)
@@ -1771,6 +1950,184 @@ export function createGame(elements, callbacks = {}) {
     el.addEventListener('pointercancel', off);
   }
 
+  function updateKeycapLights() {
+    if (!dockLeft) return;
+    const altEl = dockLeft.querySelector('[data-kbd="alt"]');
+    const lEl = dockLeft.querySelector('[data-kbd="left"]');
+    const rEl = dockLeft.querySelector('[data-kbd="right"]');
+    const uEl = dockLeft.querySelector('[data-kbd="up"]');
+    const dEl = dockLeft.querySelector('[data-kbd="down"]');
+    if (altEl) altEl.classList.toggle('is-lit', physKeys.alt);
+    if (lEl) lEl.classList.toggle('is-lit', physKeys.left);
+    if (rEl) rEl.classList.toggle('is-lit', physKeys.right);
+    if (uEl) uEl.classList.toggle('is-lit', physKeys.up);
+    if (dEl) dEl.classList.toggle('is-lit', physKeys.down);
+  }
+
+  function ensureTouchPad() {
+    if (!arenaWrap) return null;
+    if (!touchPadEl) {
+      touchPadEl = document.createElement('div');
+      touchPadEl.className = 'gr-touch-pad';
+      touchPadEl.id = 'gr-touch-pad';
+      arenaWrap.appendChild(touchPadEl);
+    }
+    return touchPadEl;
+  }
+
+  function renderTouchPad() {
+    const pad = ensureTouchPad();
+    if (!pad) return;
+    const lvl = getLevel();
+    if (!lvl || !state.isTouchDevice || state.phase === 'loading') {
+      pad.innerHTML = '';
+      pad.hidden = true;
+      return;
+    }
+
+    pad.hidden = false;
+    const needsAlt = Boolean(lvl.abilities.kerning || lvl.abilities.leading);
+    const altOn = isMobileAltActive();
+
+    const leftHtml = needsAlt
+      ? `
+        <div class="gr-touch-left">
+          <button
+            type="button"
+            class="gr-keycap-btn gr-alt-key ${altOn ? 'is-active' : ''}"
+            id="btn-touch-alt"
+            aria-pressed="${altOn ? 'true' : 'false'}"
+          >
+            <span class="gr-key-main">Alt</span>
+            <span class="gr-key-sub">${state.mobileAltSticky ? 'ZAP ●' : '⌥ DRŽ / ŤUK'}</span>
+          </button>
+        </div>
+      `
+      : '<div class="gr-touch-left"></div>';
+
+    const upActive = altOn && lvl.abilities.leading;
+    const downActive = altOn && lvl.abilities.leading;
+    const leftActive = altOn && lvl.abilities.kerning;
+    const rightActive = altOn && lvl.abilities.kerning;
+
+    const rightHtml = needsAlt
+      ? `
+        <div class="gr-touch-right">
+          <div class="gr-dpad-grid ${altOn ? 'is-alt-mode' : ''}" role="group" aria-label="Šípky klávesnice">
+            <button type="button" class="gr-keycap-btn gr-arrow-up ${upActive ? 'is-alt-ready' : 'is-dim'}" id="btn-touch-up" aria-label="Šípka hore">↑</button>
+            <button type="button" class="gr-keycap-btn gr-arrow-left ${leftActive ? 'is-alt-ready' : ''}" id="btn-touch-left" aria-label="Šípka doľava">←</button>
+            <button type="button" class="gr-keycap-btn gr-arrow-down ${downActive ? 'is-alt-ready' : 'is-dim'}" id="btn-touch-down" aria-label="Šípka dole">↓</button>
+            <button type="button" class="gr-keycap-btn gr-arrow-right ${rightActive ? 'is-alt-ready' : ''}" id="btn-touch-right" aria-label="Šípka doprava">→</button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="gr-touch-right">
+          <div class="gr-dpad-pair" role="group" aria-label="Otáčanie písmena">
+            <button type="button" class="gr-keycap-btn" id="btn-touch-left" aria-label="Otočiť doľava">←</button>
+            <button type="button" class="gr-keycap-btn" id="btn-touch-right" aria-label="Otočiť doprava">→</button>
+          </div>
+        </div>
+      `;
+
+    pad.innerHTML = leftHtml + rightHtml;
+
+    // Ľavý kláves Alt (funguje ako podržanie palcom aj ako krátke ťuknutie pre jednu ruku)
+    const altBtn = pad.querySelector('#btn-touch-alt');
+    if (altBtn) {
+      altBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        altPressTs = performance.now();
+        arrowUsedDuringAlt = false;
+        state.mobileAltHeld = true;
+        keys.left = false;
+        keys.right = false;
+        sound.tick();
+        haptic([10], state.hapticsOn);
+        renderTouchPad();
+      });
+
+      const releaseAlt = (e) => {
+        if (!state.mobileAltHeld) return;
+        e.preventDefault();
+        const heldMs = performance.now() - altPressTs;
+        state.mobileAltHeld = false;
+        if (heldMs < 260 && !arrowUsedDuringAlt) {
+          state.mobileAltSticky = !state.mobileAltSticky;
+        } else if (arrowUsedDuringAlt) {
+          state.mobileAltSticky = false;
+        }
+        stopArrowRepeat();
+        renderTouchPad();
+      };
+      altBtn.addEventListener('pointerup', releaseAlt);
+      altBtn.addEventListener('pointercancel', releaseAlt);
+    }
+
+    // Pravý šípkový kríž (bez Alt = otáčanie ←/→; s Alt = radenie ←/→ alebo preklad ↑/↓)
+    const bindTouchArrow = (sel, dir) => {
+      const btn = pad.querySelector(sel);
+      if (!btn) return;
+
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        stopArrowRepeat();
+
+        if (isMobileAltActive()) {
+          arrowUsedDuringAlt = true;
+          const stepFn = () => {
+            if (dir === 'left' && lvl.abilities.kerning) adjustKerning(-20);
+            else if (dir === 'right' && lvl.abilities.kerning) adjustKerning(20);
+            else if (dir === 'up' && lvl.abilities.leading) adjustLeading(-20);
+            else if (dir === 'down' && lvl.abilities.leading) adjustLeading(20);
+            else {
+              sound.wrongNode();
+              showToast(
+                lvl.abilities.kerning
+                  ? 'V TOMTO KOLE POUŽI Alt + ← / → PRE RADENIE (KERNING)'
+                  : 'V TOMTO KOLE POUŽI Alt + ↑ / ↓ PRE PREKLAD (LEADING)',
+                2.2
+              );
+              stopArrowRepeat();
+            }
+          };
+          stepFn();
+          repeatTimeout = setTimeout(() => {
+            repeatInterval = setInterval(stepFn, 140);
+          }, 280);
+          return;
+        }
+
+        // Bez Alt: ← / → otáčajú písmenom; ↑ / ↓ pripomenú skratku Alt!
+        if (dir === 'left') keys.left = true;
+        else if (dir === 'right') keys.right = true;
+        else {
+          sound.wrongNode();
+          showToast(
+            lvl.abilities.leading
+              ? 'PODRŽ [Alt] VĽAVO + ŠÍPKY ↑ / ↓ PRE PREKLAD (LEADING)'
+              : 'PODRŽ [Alt] VĽAVO + ŠÍPKY ← / → PRE RADENIE (KERNING)',
+            2.4
+          );
+        }
+      });
+
+      const off = () => {
+        stopArrowRepeat();
+        if (dir === 'left') keys.left = false;
+        if (dir === 'right') keys.right = false;
+      };
+      btn.addEventListener('pointerup', off);
+      btn.addEventListener('pointerleave', off);
+      btn.addEventListener('pointercancel', off);
+    };
+
+    bindTouchArrow('#btn-touch-left', 'left');
+    bindTouchArrow('#btn-touch-right', 'right');
+    bindTouchArrow('#btn-touch-up', 'up');
+    bindTouchArrow('#btn-touch-down', 'down');
+  }
+
   function syncUI() {
     const lvl = getLevel();
     if (!lvl) return;
@@ -1811,34 +2168,42 @@ export function createGame(elements, callbacks = {}) {
 
     const sl0 = state.slots[0];
     const showExt = lvl.abilities.extended && (!sl0 || sl0.wdthSupported);
-    const kernHtml = lvl.abilities.kerning
-      ? `
-        <div class="gr-micro-group">
-          <span class="gr-micro-lbl">${state.isTouchDevice ? 'RADENIE [PINCH]' : 'RADENIE [ALT+←/→]'}</span>
-          <button type="button" class="btn" id="btn-gr-k-minus">−20</button>
-          <button type="button" class="btn" id="btn-gr-k-plus">+20</button>
-        </div>
-      `
-      : '';
-    const leadHtml = lvl.abilities.leading
-      ? `
-        <div class="gr-micro-group">
-          <span class="gr-micro-lbl">${state.isTouchDevice ? 'PREKLAD [PINCH]' : 'PREKLAD [ALT+↑/↓]'}</span>
-          <button type="button" class="btn" id="btn-gr-l-minus">−20</button>
-          <button type="button" class="btn" id="btn-gr-l-plus">+20</button>
-        </div>
-      `
+
+    // Desktop: neklikateľná živá nápoveda fyzických klávesov Alt + šípky (žiadne -20/+20 únikové cesty!)
+    const desktopShortcutHint = (!state.isTouchDevice && (lvl.abilities.kerning || lvl.abilities.leading))
+      ? (lvl.abilities.kerning
+        ? `
+          <div class="gr-kbd-hint" id="gr-kbd-hint" title="Použi fyzickú klávesnicu: podrž Alt (Option) + šípky ← / →">
+            <span class="gr-micro-lbl">RIEDENIE:</span>
+            <kbd class="gr-kbd" data-kbd="alt">Alt</kbd>
+            <span class="gr-kbd-plus">+</span>
+            <kbd class="gr-kbd" data-kbd="left">←</kbd>
+            <kbd class="gr-kbd" data-kbd="right">→</kbd>
+          </div>
+        `
+        : `
+          <div class="gr-kbd-hint" id="gr-kbd-hint" title="Použi fyzickú klávesnicu: podrž Alt (Option) + šípky ↑ / ↓">
+            <span class="gr-micro-lbl">PREKLAD:</span>
+            <kbd class="gr-kbd" data-kbd="alt">Alt</kbd>
+            <span class="gr-kbd-plus">+</span>
+            <kbd class="gr-kbd" data-kbd="up">↑</kbd>
+            <kbd class="gr-kbd" data-kbd="down">↓</kbd>
+          </div>
+        `)
       : '';
 
     if (dockLeft) {
+      // Na mobile sú šípky hore v klávesovom kríži (.gr-touch-pad), v dolnom docku neduplikujeme ← →
+      const rotBtnsHtml = state.isTouchDevice
+        ? ''
+        : '<button type="button" class="btn" id="btn-gr-rot-l">←</button><button type="button" class="btn" id="btn-gr-rot-r">→</button>';
+
       dockLeft.innerHTML = `
-        <button type="button" class="btn" id="btn-gr-rot-l">←</button>
-        <button type="button" class="btn" id="btn-gr-rot-r">→</button>
+        ${rotBtnsHtml}
         ${lvl.abilities.bold ? '<button type="button" class="btn" id="btn-gr-bold">HRÚBKA [SPACE]</button>' : ''}
         ${showExt ? '<button type="button" class="btn" id="btn-gr-ext">ŠÍRKA [E]</button>' : ''}
         ${lvl.abilities.italic ? `<button type="button" class="btn ${state.isItalic ? 'btn-primary' : ''}" id="btn-gr-ital">${state.isItalic ? 'ITALIKA [I / R]' : 'STOJATÉ [I]'}</button>` : ''}
-        ${kernHtml}
-        ${leadHtml}
+        ${desktopShortcutHint}
       `;
 
       bindHoldBtn(dockLeft.querySelector('#btn-gr-rot-l'), 'left');
@@ -1846,12 +2211,19 @@ export function createGame(elements, callbacks = {}) {
       bindHoldBtn(dockLeft.querySelector('#btn-gr-bold'), 'bold');
       bindHoldBtn(dockLeft.querySelector('#btn-gr-ext'), 'extended');
       dockLeft.querySelector('#btn-gr-ital')?.addEventListener('click', () => setItalic(!state.isItalic));
-      dockLeft.querySelector('#btn-gr-k-minus')?.addEventListener('click', () => adjustKerning(-20));
-      dockLeft.querySelector('#btn-gr-k-plus')?.addEventListener('click', () => adjustKerning(20));
-      dockLeft.querySelector('#btn-gr-l-minus')?.addEventListener('click', () => adjustLeading(-20));
-      dockLeft.querySelector('#btn-gr-l-plus')?.addEventListener('click', () => adjustLeading(20));
+      dockLeft.querySelector('#gr-kbd-hint')?.addEventListener('click', () => {
+        sound.wrongNode();
+        showToast(
+          lvl.abilities.kerning
+            ? 'POUŽI KLÁVESNICU: PODRŽ Alt (Option) + ŠÍPKY ← / →'
+            : 'POUŽI KLÁVESNICU: PODRŽ Alt (Option) + ŠÍPKY ↑ / ↓',
+          2.6
+        );
+      });
     }
 
+    updateKeycapLights();
+    renderTouchPad();
     renderSidePanel();
   }
 
@@ -1884,6 +2256,12 @@ export function createGame(elements, callbacks = {}) {
     const lvl = getLevel();
     if (!lvl) return;
 
+    if (e.key === 'Alt') {
+      if (lvl.abilities.kerning || lvl.abilities.leading) e.preventDefault();
+      physKeys.alt = true;
+      updateKeycapLights();
+    }
+
     if (state.activeQuiz) {
       if (e.key === '1') { e.preventDefault(); answerBonusQuiz(0); return; }
       if (e.key === '2') { e.preventDefault(); answerBonusQuiz(1); return; }
@@ -1892,11 +2270,16 @@ export function createGame(elements, callbacks = {}) {
       return;
     }
 
-    if (e.altKey) {
-      if (e.key === 'ArrowLeft' && lvl.abilities.kerning) { e.preventDefault(); adjustKerning(-20); return; }
-      if (e.key === 'ArrowRight' && lvl.abilities.kerning) { e.preventDefault(); adjustKerning(20); return; }
-      if (e.key === 'ArrowUp' && lvl.abilities.leading) { e.preventDefault(); adjustLeading(-20); return; }
-      if (e.key === 'ArrowDown' && lvl.abilities.leading) { e.preventDefault(); adjustLeading(20); return; }
+    // Dôsledne blokujeme Alt + šípky proti „Späť v prehliadači“ na Windows/Chrome
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      physKeys.alt = true;
+      if (e.key === 'ArrowLeft') { physKeys.left = true; if (lvl.abilities.kerning) adjustKerning(-20); }
+      if (e.key === 'ArrowRight') { physKeys.right = true; if (lvl.abilities.kerning) adjustKerning(20); }
+      if (e.key === 'ArrowUp') { physKeys.up = true; if (lvl.abilities.leading) adjustLeading(-20); }
+      if (e.key === 'ArrowDown') { physKeys.down = true; if (lvl.abilities.leading) adjustLeading(20); }
+      updateKeycapLights();
+      return;
     }
 
     if (state.phase === 'won' || state.phase === 'all_won') {
@@ -1914,22 +2297,35 @@ export function createGame(elements, callbacks = {}) {
       return;
     }
 
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { e.preventDefault(); keys.left = true; }
-    else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { e.preventDefault(); keys.right = true; }
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+      e.preventDefault();
+      keys.left = true;
+      if (e.key === 'ArrowLeft') { physKeys.left = true; updateKeycapLights(); }
+    }
+    else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      e.preventDefault();
+      keys.right = true;
+      if (e.key === 'ArrowRight') { physKeys.right = true; updateKeycapLights(); }
+    }
+    else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && lvl.abilities.leading) {
+      e.preventDefault();
+      sound.wrongNode();
+      showToast('PRE PREKLAD (LEADING) PODRŽ Alt (Option) + ŠÍPKY ↑ / ↓', 2.4);
+    }
+    else if ((e.key === 'q' || e.key === 'Q' || e.key === 'w' || e.key === 'W') && (lvl.abilities.kerning || lvl.abilities.leading)) {
+      e.preventDefault();
+      sound.wrongNode();
+      showToast(
+        lvl.abilities.kerning
+          ? 'POUŽI INDESIGN SKRATKU: PODRŽ Alt (Option) + ŠÍPKY ← / →'
+          : 'POUŽI INDESIGN SKRATKU: PODRŽ Alt (Option) + ŠÍPKY ↑ / ↓',
+        2.5
+      );
+    }
     else if (e.key === ' ') { e.preventDefault(); keys.bold = true; }
     else if (e.key === 'e' || e.key === 'E') { e.preventDefault(); keys.extended = true; }
     else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); setItalic(!state.isItalic); }
     else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); sound.toggleMute(); syncUI(); }
-    else if (e.key === 'q' || e.key === 'Q') {
-      e.preventDefault();
-      if (lvl.abilities.kerning) adjustKerning(-20);
-      else if (lvl.abilities.leading) adjustLeading(-20);
-    }
-    else if (e.key === 'w' || e.key === 'W') {
-      e.preventDefault();
-      if (lvl.abilities.kerning) adjustKerning(20);
-      else if (lvl.abilities.leading) adjustLeading(20);
-    }
     else if (e.key === 't' || e.key === 'T') {
       if (canDiagnose()) {
         e.preventDefault();
@@ -1955,20 +2351,42 @@ export function createGame(elements, callbacks = {}) {
   };
 
   const onKeyUp = (e) => {
-    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
-    else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    if (e.key === 'Alt') { physKeys.alt = false; updateKeycapLights(); }
+    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { keys.left = false; physKeys.left = false; updateKeycapLights(); }
+    else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { keys.right = false; physKeys.right = false; updateKeycapLights(); }
+    else if (e.key === 'ArrowUp') { physKeys.up = false; updateKeycapLights(); }
+    else if (e.key === 'ArrowDown') { physKeys.down = false; updateKeycapLights(); }
     else if (e.key === ' ') keys.bold = false;
     else if (e.key === 'e' || e.key === 'E') keys.extended = false;
   };
 
+  const onBlur = () => {
+    keys.left = false;
+    keys.right = false;
+    keys.bold = false;
+    keys.extended = false;
+    physKeys.alt = false;
+    physKeys.left = false;
+    physKeys.right = false;
+    physKeys.up = false;
+    physKeys.down = false;
+    state.mobileAltHeld = false;
+    stopArrowRepeat();
+    updateKeycapLights();
+  };
+
   const onResize = () => {
+    state.isTouchDevice = window.matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
     resizeCanvas();
+    renderTouchPad();
     if (state.tiltEnabled) state.tiltCalibrated = false;
   };
 
   const onVisibility = () => {
     if (document.visibilityState === 'visible' && (state.tiltEnabled || document.fullscreenElement || state.isPseudoFs)) {
       requestWakeLock();
+    } else {
+      onBlur();
     }
   };
 
@@ -1987,15 +2405,9 @@ export function createGame(elements, callbacks = {}) {
     btnReset?.addEventListener('click', resetBallToSpawn);
     btnFsInner?.addEventListener('click', toggleFullscreen);
 
-    unbindPinch = bindCanvasPinchGestures(canvas, (stepEm) => {
-      const lvl = getLevel();
-      if (!lvl || state.phase !== 'playing' || state.activeQuiz) return;
-      if (lvl.abilities.kerning) adjustKerning(stepEm);
-      else if (lvl.abilities.leading) adjustLeading(stepEm);
-    });
-
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
     document.addEventListener('fullscreenchange', () => requestAnimationFrame(resizeCanvas));
@@ -2020,12 +2432,7 @@ export function createGame(elements, callbacks = {}) {
     toggleFullscreen,
     setPaused(paused) {
       state.pausedByDrawer = Boolean(paused);
-      if (paused) {
-        keys.left = false;
-        keys.right = false;
-        keys.bold = false;
-        keys.extended = false;
-      }
+      if (paused) onBlur();
     },
     getDiscoveredTerms() {
       return Array.from(state.discoveredTerms);

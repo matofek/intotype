@@ -288,73 +288,89 @@ export function buildSlotRuntime(slotDef, sharedBaselineOffset = null, supportIt
 export function calibrateBridgeRange(lvl, slots) {
   let kernMin = -220;
   let leadMin = -220;
-  if (slots.length < 2) return { kernMin, kernMax: 40, leadMin, leadMax: 40 };
+  if (slots.length < 2) return { kernMin, kernMax: 60, leadMin, leadMax: 60 };
 
-  const s0 = slots[0];
-  const s1 = slots[1];
   const targetOverlapDepth = BALL_R_NORMAL + 1.5;
 
   if (lvl.abilities.kerning) {
-    let requiredShift = 180;
-    for (let shift = 20; shift <= 270; shift += 4) {
-      const x0 = s0.baseX + shift / 2;
-      const x1 = s1.baseX - shift / 2;
-      const yMin = Math.max(s0.bbox.minY + s0.baseY, s1.bbox.minY + s1.baseY);
-      const yMax = Math.min(s0.bbox.maxY + s0.baseY, s1.bbox.maxY + s1.baseY);
-      const xMin = Math.max(s0.bbox.minX + x0, s1.bbox.minX + x1);
-      const xMax = Math.min(s0.bbox.maxX + x0, s1.bbox.maxX + x1);
+    // Overíme každú susednú dvojicu znakov v slove, aby sa dalo prejsť celým slovom zľava doprava
+    let maxRequiredShift = 160;
+    for (let i = 0; i < slots.length - 1; i += 1) {
+      const s0 = slots[i];
+      const s1 = slots[i + 1];
+      let pairShift = 180;
+      for (let shift = 20; shift <= 280; shift += 4) {
+        const x0 = s0.baseX + shift / 2;
+        const x1 = s1.baseX - shift / 2;
+        const yMin = Math.max(s0.bbox.minY + s0.baseY, s1.bbox.minY + s1.baseY);
+        const yMax = Math.min(s0.bbox.maxY + s0.baseY, s1.bbox.maxY + s1.baseY);
+        const xMin = Math.max(s0.bbox.minX + x0, s1.bbox.minX + x1);
+        const xMax = Math.min(s0.bbox.maxX + x0, s1.bbox.maxX + x1);
 
-      let maxBridge = -100;
-      if (xMax > xMin && yMax > yMin) {
-        for (let y = yMin; y <= yMax; y += 3) {
-          for (let x = xMin; x <= xMax; x += 3) {
-            const d0 = sampleSDFGrid(s0.sdfReg, x - x0, y - s0.baseY);
-            const d1 = sampleSDFGrid(s1.sdfReg, x - x1, y - s1.baseY);
-            const bridge = Math.min(d0, d1);
-            if (bridge > maxBridge) maxBridge = bridge;
+        let maxBridge = -100;
+        if (xMax > xMin && yMax > yMin) {
+          for (let y = yMin; y <= yMax; y += 3) {
+            for (let x = xMin; x <= xMax; x += 3) {
+              const d0 = sampleSDFGrid(s0.sdfReg, x - x0, y - s0.baseY);
+              const d1 = sampleSDFGrid(s1.sdfReg, x - x1, y - s1.baseY);
+              const bridge = Math.min(d0, d1);
+              if (bridge > maxBridge) maxBridge = bridge;
+            }
           }
         }
+        if (maxBridge >= targetOverlapDepth) {
+          pairShift = shift + 16;
+          break;
+        }
       }
-      if (maxBridge >= targetOverlapDepth) {
-        requiredShift = shift + 16;
-        break;
-      }
+      if (pairShift > maxRequiredShift) maxRequiredShift = pairShift;
     }
-    const emNeeded = Math.ceil(requiredShift / lvl.kernScalePx / 20) * 20;
-    kernMin = -Math.max(180, Math.min(520, emNeeded));
+    const emNeeded = Math.ceil(maxRequiredShift / lvl.kernScalePx / 20) * 20;
+    kernMin = -Math.max(180, Math.min(540, emNeeded));
   }
 
   if (lvl.abilities.leading) {
-    let requiredShiftY = 180;
-    for (let shift = 20; shift <= 270; shift += 4) {
-      const y0 = s0.baseY + shift / 2;
-      const y1 = s1.baseY - shift / 2;
-      const yMin = Math.max(s0.bbox.minY + y0, s1.bbox.minY + y1);
-      const yMax = Math.min(s0.bbox.maxY + y0, s1.bbox.maxY + y1);
-      const xMin = Math.max(s0.bbox.minX + s0.baseX, s1.bbox.minX + s1.baseX);
-      const xMax = Math.min(s0.bbox.maxX + s0.baseX, s1.bbox.maxX + s1.baseX);
+    // Overíme prepojenie medzi horným (row 0) a dolným (row 1) riadkom
+    const topSlots = slots.filter((s, idx) => (s.row ?? (idx === 0 ? 0 : 1)) === 0);
+    const botSlots = slots.filter((s, idx) => (s.row ?? (idx === 0 ? 0 : 1)) === 1);
+    let minRequiredShiftY = 260;
 
-      let maxBridge = -100;
-      if (xMax > xMin && yMax > yMin) {
-        for (let y = yMin; y <= yMax; y += 3) {
-          for (let x = xMin; x <= xMax; x += 3) {
-            const d0 = sampleSDFGrid(s0.sdfReg, x - s0.baseX, y - y0);
-            const d1 = sampleSDFGrid(s1.sdfReg, x - s1.baseX, y - y1);
-            const bridge = Math.min(d0, d1);
-            if (bridge > maxBridge) maxBridge = bridge;
+    for (let t = 0; t < topSlots.length; t += 1) {
+      for (let b = 0; b < botSlots.length; b += 1) {
+        const s0 = topSlots[t];
+        const s1 = botSlots[b];
+        for (let shift = 20; shift <= 280; shift += 4) {
+          const y0 = s0.baseY + shift / 2;
+          const y1 = s1.baseY - shift / 2;
+          const yMin = Math.max(s0.bbox.minY + y0, s1.bbox.minY + y1);
+          const yMax = Math.min(s0.bbox.maxY + y0, s1.bbox.maxY + y1);
+          const xMin = Math.max(s0.bbox.minX + s0.baseX, s1.bbox.minX + s1.baseX);
+          const xMax = Math.min(s0.bbox.maxX + s0.baseX, s1.bbox.maxX + s1.baseX);
+
+          let maxBridge = -100;
+          if (xMax > xMin && yMax > yMin) {
+            for (let y = yMin; y <= yMax; y += 3) {
+              for (let x = xMin; x <= xMax; x += 3) {
+                const d0 = sampleSDFGrid(s0.sdfReg, x - s0.baseX, y - y0);
+                const d1 = sampleSDFGrid(s1.sdfReg, x - s1.baseX, y - y1);
+                const bridge = Math.min(d0, d1);
+                if (bridge > maxBridge) maxBridge = bridge;
+              }
+            }
+          }
+          if (maxBridge >= targetOverlapDepth) {
+            const needed = shift + 16;
+            if (needed < minRequiredShiftY) minRequiredShiftY = needed;
+            break;
           }
         }
       }
-      if (maxBridge >= targetOverlapDepth) {
-        requiredShiftY = shift + 16;
-        break;
-      }
     }
-    const emNeeded = Math.ceil(requiredShiftY / lvl.leadScalePx / 20) * 20;
+    const emNeeded = Math.ceil(minRequiredShiftY / lvl.leadScalePx / 20) * 20;
     leadMin = -Math.max(160, Math.min(480, emNeeded));
   }
 
-  return { kernMin, kernMax: 40, leadMin, leadMax: 40 };
+  return { kernMin, kernMax: 60, leadMin, leadMax: 60 };
 }
 
 function worldToGrid(lx, ly) {

@@ -309,80 +309,89 @@ export const ROUND_POOL = {
   ],
 
   // =========================================================================
-  // KOLO 4: SLOVO A RADENIE PÍSMEN (KERNING — Možnosť B: zrážka ako dočasná porucha)
+  // KOLO 4: SLOVO A RIEDENIE (TRACKING) — 4-písmenové slová + odstup kamery pri Alt
   // =========================================================================
   stage4_kerning: [
     {
-      id: 's4-AV-playfair',
+      id: 's4-TAKT-playfair',
       stage: 4,
-      chapter: '04 · SLOVO A RADENIE (KERNING)',
-      title: 'Šikmý pár AV · kolízia znakov',
+      chapter: '04 · SLOVO A RIEDENIE (TRACKING)',
+      title: 'Riedenie štvorpísmenového slova TAKT',
       fontName: 'Playfair Display',
-      authorMeta: 'Titulková antikva · radenie páru',
+      authorMeta: 'Titulková antikva · riedenie slova (tracking)',
       mode: 'word',
       anatomyMode: 'targeted',
       abilities: { bold: true, extended: false, italic: true, kerning: true, leading: false },
-      zoom: 3.05,
-      kernScalePx: 0.50,
+      zoom: 3.15,
+      overviewZoom: 1.14,
+      kernScalePx: 0.44,
       slots: [
-        { char: 'A', fontSize: 280, fontFamily: '"Playfair Display", serif', baseWght: 500, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: -110, baseY: 0 },
-        { char: 'V', fontSize: 280, fontFamily: '"Playfair Display", serif', baseWght: 500, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 110, baseY: 0 }
+        { char: 'T', fontSize: 235, fontFamily: '"Playfair Display", serif', baseWght: 500, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: -204, baseY: 0 },
+        { char: 'A', fontSize: 235, fontFamily: '"Playfair Display", serif', baseWght: 500, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: -68, baseY: 0 },
+        { char: 'K', fontSize: 235, fontFamily: '"Playfair Display", serif', baseWght: 500, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 68, baseY: 0 },
+        { char: 'T', fontSize: 235, fontFamily: '"Playfair Display", serif', baseWght: 500, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 204, baseY: 0 }
       ],
-      spawnAnchor: { slot: 0, rx: -0.42, ry: 0.88 },
+      spawnAnchor: { slot: 0, rx: 0.0, ry: 0.86 },
       anatomyTargets: [
-        { id: 't1', slot: 0, termId: 'horny_spoj', rx: 0.0, ry: 0.12 },
-        { id: 't2', slot: 1, termId: 'dolny_spoj', rx: 0.0, ry: 0.88 },
-        { id: 't3', slot: 1, termId: 'serif', rx: 0.50, ry: 0.14 }
+        { id: 't1', slot: 0, termId: 'rameno', rx: -0.62, ry: 0.14 },
+        { id: 't2', slot: 1, termId: 'horny_spoj', rx: 0.0, ry: 0.12 },
+        { id: 't3', slot: 2, termId: 'vidlica', rx: 0.05, ry: 0.50 }
       ],
       correctTraits: ['skel_static', 'cont_high', 'end_bracket'],
       distractorTraits: ['end_sans', 'cont_mono', 'feat_mono_w']
     },
     {
-      id: 's4-To-newsreader',
+      id: 's4-AVAT-newsreader',
       stage: 4,
-      chapter: '04 · SLOVO A RADENIE (KERNING)',
-      title: 'Previslý pár To · radenie pod ramenom',
+      chapter: '04 · SLOVO A RIEDENIE (TRACKING)',
+      title: 'Riedenie šikmých a previslých znakov AVAT',
       fontName: 'Newsreader',
       authorMeta: 'Production Type · 2021 (súčasná tvorba)',
       mode: 'word',
       anatomyMode: 'targeted',
       abilities: { bold: true, extended: false, italic: true, kerning: true, leading: false },
-      zoom: 3.10,
-      kernScalePx: 0.50,
+      zoom: 3.15,
+      overviewZoom: 1.14,
+      kernScalePx: 0.44,
       slots: [
-        { char: 'T', fontSize: 285, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: -94, baseY: 0 },
-        { char: 'o', fontSize: 285, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 94, baseY: 0 }
+        { char: 'A', fontSize: 240, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: -204, baseY: 0 },
+        { char: 'V', fontSize: 240, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: -68, baseY: 0 },
+        { char: 'A', fontSize: 240, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 68, baseY: 0 },
+        { char: 'T', fontSize: 240, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 204, baseY: 0 }
       ],
-      spawnAnchor: { slot: 0, rx: 0.0, ry: 0.84 },
+      spawnAnchor: { slot: 0, rx: -0.45, ry: 0.86 },
       anatomyTargets: [
-        { id: 't1', slot: 0, termId: 'rameno', rx: -0.60, ry: 0.14 },
-        { id: 't2', slot: 1, termId: 'brusko', rx: -0.78, ry: 0.50 },
-        { id: 't3', slot: 1, termId: 'vlasovka', rx: 0.0, ry: 0.10 }
+        { id: 't1', slot: 0, termId: 'priecnik', rx: 0.0, ry: 0.65 },
+        { id: 't2', slot: 1, termId: 'dolny_spoj', rx: 0.0, ry: 0.88 },
+        { id: 't3', slot: 3, termId: 'serif', rx: 0.0, ry: 0.92 }
       ],
       correctTraits: ['skel_dynamic', 'cont_med', 'end_bracket'],
       distractorTraits: ['end_sans', 'cont_mono', 'end_hairline']
     },
     {
-      id: 's4-WA-robotoflex',
+      id: 's4-VAWY-robotoflex',
       stage: 4,
-      chapter: '04 · SLOVO A RADENIE (KERNING)',
-      title: 'Variabilná šírka a šikmý pár WA',
+      chapter: '04 · SLOVO A RIEDENIE (TRACKING)',
+      title: 'Variabilná šírka a riedenie slova VAWY',
       fontName: 'Roboto Flex',
       authorMeta: 'Font Bureau / Google · variabilný grotesk',
       mode: 'word',
       anatomyMode: 'targeted',
       abilities: { bold: true, extended: true, italic: false, kerning: true, leading: false },
-      zoom: 2.95,
-      kernScalePx: 0.52,
+      zoom: 3.05,
+      overviewZoom: 1.08,
+      kernScalePx: 0.46,
       slots: [
-        { char: 'W', fontSize: 260, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 136, baseX: -124, baseY: 0 },
-        { char: 'A', fontSize: 260, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 136, baseX: 124, baseY: 0 }
+        { char: 'V', fontSize: 230, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 130, baseX: -216, baseY: 0 },
+        { char: 'A', fontSize: 230, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 130, baseX: -72, baseY: 0 },
+        { char: 'W', fontSize: 230, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 130, baseX: 72, baseY: 0 },
+        { char: 'Y', fontSize: 230, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 130, baseX: 216, baseY: 0 }
       ],
-      spawnAnchor: { slot: 0, rx: -0.58, ry: 0.25 },
+      spawnAnchor: { slot: 0, rx: -0.45, ry: 0.25 },
       anatomyTargets: [
-        { id: 't1', slot: 0, termId: 'horny_spoj', rx: 0.0, ry: 0.24 },
+        { id: 't1', slot: 0, termId: 'dolny_spoj', rx: 0.0, ry: 0.88 },
         { id: 't2', slot: 1, termId: 'priecnik', rx: 0.0, ry: 0.66 },
-        { id: 't3', slot: 1, termId: 'driek', rx: 0.58, ry: 0.86 }
+        { id: 't3', slot: 2, termId: 'horny_spoj', rx: 0.0, ry: 0.24 }
       ],
       correctTraits: ['end_sans', 'cont_mono', 'feat_wdth'],
       distractorTraits: ['cont_high', 'end_hairline', 'skel_dynamic']
@@ -390,80 +399,95 @@ export const ROUND_POOL = {
   ],
 
   // =========================================================================
-  // KOLO 5: SADZBA A PREKLAD RIADKOV (LEADING — negatívny preklad / kolízia doťahov)
+  // KOLO 5: SADZBA A PREKLAD RIADKOV (LEADING) — dva celé riadky slov nad sebou
   // =========================================================================
   stage5_leading: [
     {
-      id: 's5-pH-playfair',
+      id: 's5-typHra-playfair',
       stage: 5,
       chapter: '05 · SADZBA A PREKLAD (LEADING)',
-      title: 'Negatívny preklad riadkov (p / H)',
+      title: 'Preklad dvoch riadkov: typ / Hra',
       fontName: 'Playfair Display',
-      authorMeta: 'Kolízia dolného doťahu s ďalším riadkom',
+      authorMeta: 'Kolízia dolného doťahu „p“ s druhým riadkom',
       mode: 'block',
       anatomyMode: 'targeted',
       abilities: { bold: true, extended: false, italic: true, kerning: false, leading: true },
-      zoom: 3.00,
+      zoom: 3.05,
+      overviewZoom: 1.12,
       leadScalePx: 0.55,
       slots: [
-        { char: 'p', fontSize: 240, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 0, baseY: -124 },
-        { char: 'H', fontSize: 240, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 124 }
+        { row: 0, char: 't', fontSize: 215, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: -116, baseY: -126 },
+        { row: 0, char: 'y', fontSize: 215, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 0, baseY: -126 },
+        { row: 0, char: 'p', fontSize: 215, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 116, baseY: -126 },
+        { row: 1, char: 'H', fontSize: 215, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: -122, baseY: 126 },
+        { row: 1, char: 'r', fontSize: 215, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 4, baseY: 126 },
+        { row: 1, char: 'a', fontSize: 215, fontFamily: '"Playfair Display", serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 100, baseX: 114, baseY: 126 }
       ],
-      spawnAnchor: { slot: 0, rx: 0.35, ry: 0.36 },
+      spawnAnchor: { slot: 2, rx: 0.35, ry: 0.36 },
       anatomyTargets: [
-        { id: 't1', slot: 0, termId: 'dolny_dotah', rx: -0.45, ry: 0.90 },
-        { id: 't2', slot: 1, termId: 'priecnik', rx: 0.0, ry: 0.52 },
-        { id: 't3', slot: 1, termId: 'serif', rx: 0.62, ry: 0.92 }
+        { id: 't1', slot: 2, termId: 'dolny_dotah', rx: -0.45, ry: 0.90 },
+        { id: 't2', slot: 3, termId: 'priecnik', rx: 0.0, ry: 0.52 },
+        { id: 't3', slot: 4, termId: 'slza', rx: 0.55, ry: 0.16 }
       ],
       correctTraits: ['skel_static', 'cont_high', 'end_bracket'],
       distractorTraits: ['end_sans', 'cont_mono', 'feat_mono_w']
     },
     {
-      id: 's5-gd-newsreader',
+      id: 's5-gdybhk-newsreader',
       stage: 5,
       chapter: '05 · SADZBA A PREKLAD (LEADING)',
-      title: 'Kolízia doťahov v knižnej sadzbe (g / d)',
+      title: 'Preklad dvoch riadkov: gdy / bhk',
       fontName: 'Newsreader',
       authorMeta: 'Production Type · 2021 (súčasná tvorba)',
       mode: 'block',
       anatomyMode: 'targeted',
       abilities: { bold: true, extended: false, italic: true, kerning: false, leading: true },
       zoom: 3.05,
+      overviewZoom: 1.12,
       leadScalePx: 0.55,
       slots: [
-        { char: 'g', fontSize: 245, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: -12, baseY: -122 },
-        { char: 'd', fontSize: 245, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: -12, baseY: 122 }
+        { row: 0, char: 'g', fontSize: 220, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: -120, baseY: -124 },
+        { row: 0, char: 'd', fontSize: 220, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: -124 },
+        { row: 0, char: 'y', fontSize: 220, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 120, baseY: -124 },
+        { row: 1, char: 'b', fontSize: 220, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: -120, baseY: 124 },
+        { row: 1, char: 'h', fontSize: 220, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 0, baseY: 124 },
+        { row: 1, char: 'k', fontSize: 220, fontFamily: '"Newsreader", Georgia, serif', baseWght: 500, boldWght: 800, baseWdth: 100, extWdth: 100, baseX: 120, baseY: 124 }
       ],
       spawnAnchor: { slot: 0, rx: -0.25, ry: 0.34 },
       anatomyTargets: [
         { id: 't1', slot: 0, termId: 'slucka', rx: 0.0, ry: 0.88 },
-        { id: 't2', slot: 1, termId: 'horny_dotah', rx: 0.45, ry: 0.14 },
-        { id: 't3', slot: 1, termId: 'brusko', rx: -0.55, ry: 0.72 }
+        { id: 't2', slot: 4, termId: 'horny_dotah', rx: -0.52, ry: 0.14 },
+        { id: 't3', slot: 5, termId: 'vidlica', rx: 0.05, ry: 0.52 }
       ],
       correctTraits: ['skel_dynamic', 'cont_med', 'feat_double'],
       distractorTraits: ['end_sans', 'cont_mono', 'end_hairline']
     },
     {
-      id: 's5-yb-robotoflex',
+      id: 's5-ypgbdh-robotoflex',
       stage: 5,
       chapter: '05 · SADZBA A PREKLAD (LEADING)',
-      title: 'Tesný preklad v bezserifovej sadzbe (y / b)',
+      title: 'Tesný preklad bezserifových riadkov: ypg / bdh',
       fontName: 'Roboto Flex',
       authorMeta: 'Variabilný neogrotesk · wght + wdth',
       mode: 'block',
       anatomyMode: 'targeted',
       abilities: { bold: true, extended: true, italic: false, kerning: false, leading: true },
-      zoom: 2.95,
+      zoom: 3.00,
+      overviewZoom: 1.08,
       leadScalePx: 0.55,
       slots: [
-        { char: 'y', fontSize: 245, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 138, baseX: 0, baseY: -120 },
-        { char: 'b', fontSize: 245, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 138, baseX: 0, baseY: 120 }
+        { row: 0, char: 'y', fontSize: 220, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 132, baseX: -122, baseY: -124 },
+        { row: 0, char: 'p', fontSize: 220, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 132, baseX: 0, baseY: -124 },
+        { row: 0, char: 'g', fontSize: 220, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 132, baseX: 122, baseY: -124 },
+        { row: 1, char: 'b', fontSize: 220, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 132, baseX: -122, baseY: 124 },
+        { row: 1, char: 'd', fontSize: 220, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 132, baseX: 0, baseY: 124 },
+        { row: 1, char: 'h', fontSize: 220, fontFamily: '"Roboto Flex", sans-serif', baseWght: 550, boldWght: 900, baseWdth: 100, extWdth: 132, baseX: 122, baseY: 124 }
       ],
       spawnAnchor: { slot: 0, rx: -0.45, ry: 0.25 },
       anatomyTargets: [
         { id: 't1', slot: 0, termId: 'chvost', rx: -0.25, ry: 0.88 },
-        { id: 't2', slot: 1, termId: 'horny_dotah', rx: -0.52, ry: 0.14 },
-        { id: 't3', slot: 1, termId: 'brusko', rx: 0.58, ry: 0.70 }
+        { id: 't2', slot: 1, termId: 'brusko', rx: 0.52, ry: 0.36 },
+        { id: 't3', slot: 5, termId: 'obluk', rx: 0.05, ry: 0.45 }
       ],
       correctTraits: ['end_sans', 'cont_mono', 'feat_wdth'],
       distractorTraits: ['end_hairline', 'cont_high', 'skel_dynamic']
