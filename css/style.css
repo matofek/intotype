@@ -968,3 +968,134 @@ html, body {
     max-height: 46%;
   }
 }
+
+
+/* ==========================================================================
+   CLASSROOM LEADERBOARD & RESULT SUBMISSION (Firebase / Local)
+   ========================================================================== */
+
+.lb-submit-box {
+  padding: 14px;
+  margin-bottom: 16px;
+  border-radius: 7px;
+  background-color: var(--paper-elevated);
+  border: 1px solid rgba(24, 24, 23, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lb-submit-fields {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lb-field {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lb-field-sm {
+  flex: 0 1 140px;
+}
+
+.lb-field span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+}
+
+.lb-field input {
+  appearance: none;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(24, 24, 23, 0.28);
+  background-color: var(--paper-bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.lb-field input:focus {
+  outline: none;
+  border-color: var(--swiss-red);
+}
+
+.lb-submit-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lb-submit-status {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--swiss-red);
+}
+
+.lb-loading,
+.lb-empty {
+  padding: 20px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+  background-color: var(--paper-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+}
+
+.lb-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background-color: var(--paper-elevated);
+}
+
+.lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.lb-table th,
+.lb-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--rule);
+}
+
+.lb-table th {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  background-color: rgba(24, 24, 23, 0.04);
+}
+
+.lb-table tr:last-child td {
+  border-bottom: none;
+}
+
+.lb-table tr.is-highlight {
+  background-color: rgba(209, 50, 35, 0.12);
+}
+
+.lb-class-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: var(--ink);
+  color: var(--paper-elevated);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}

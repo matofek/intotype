@@ -1,5 +1,13 @@
 import { GLOSSARY } from './data/glossary.js';
 import { createGame } from './engine/game.js';
+import {
+  isFirebaseConfigured,
+  submitCampaignResult,
+  fetchLeaderboard
+} from './engine/firebase.js';
+
+const NICK_STORAGE_KEY = 'glyph_roll_player_nick_v1';
+const CLASS_STORAGE_KEY = 'glyph_roll_player_class_v1';
 
 const elements = {
   arenaWrap: document.getElementById('gr-arena-wrap'),
@@ -25,6 +33,16 @@ const drawerSubtitle = document.getElementById('drawer-subtitle');
 const btnDrawerClose = document.getElementById('btn-drawer-close');
 
 let showAllTerms = false;
+let selectedClassFilter = 'ALL';
+let lastSubmittedSignature = null;
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 const game = createGame(elements, {
   onOpenSummary: (report) => openSummaryDrawer(report)
@@ -49,11 +67,11 @@ function openGlossaryDrawer() {
   const cardsHtml = shown.map(([id, term]) => `
     <article class="gloss-card ${discovered.has(id) ? 'is-discovered' : ''}">
       <div class="gloss-head">
-        <strong>${term.sk}</strong>
-        <span class="gloss-en">${term.en}</span>
+        <strong>${escapeHtml(term.sk)}</strong>
+        <span class="gloss-en">${escapeHtml(term.en)}</span>
       </div>
-      <div class="gloss-meta">${term.group}</div>
-      <p class="gloss-def">${term.def}</p>
+      <div class="gloss-meta">${escapeHtml(term.group)}</div>
+      <p class="gloss-def">${escapeHtml(term.def)}</p>
     </article>
   `).join('');
 
@@ -83,10 +101,123 @@ function openGlossaryDrawer() {
   drawerBackdrop.hidden = false;
 }
 
+async function openLeaderboardDrawer(highlightId = null) {
+  game.setPaused(true);
+  drawerTitle.textContent = 'TRIEDNY REBRÍČEK · GLYPH // ROLL';
+  drawerSubtitle.textContent = isFirebaseConfigured()
+    ? 'Živé výsledky triedy cez Firebase Cloud Firestore'
+    : 'Lokálny režim (vlož firebaseConfig v engine/firebase.js pre zdieľanie cez triedu)';
+
+  drawerBody.innerHTML = '<div class="lb-loading">Načítavam výsledky…</div>';
+  drawerBackdrop.hidden = false;
+
+  let res;
+  try {
+    res = await fetchLeaderboard(80);
+  } catch (err) {
+    drawerBody.innerHTML = `<div class="gr-corner-alert">Chyba pri čítaní z Firebase: ${escapeHtml(err.message || err)}</div>`;
+    return;
+  }
+
+  const allEntries = res.entries || [];
+  const classGroups = Array.from(new Set(allEntries.map((e) => (e.classGroup || 'ŠUP-KE').toUpperCase()))).sort();
+  if (selectedClassFilter !== 'ALL' && !classGroups.includes(selectedClassFilter)) {
+    selectedClassFilter = 'ALL';
+  }
+
+  const filtered = selectedClassFilter === 'ALL'
+    ? allEntries
+    : allEntries.filter((e) => (e.classGroup || 'ŠUP-KE').toUpperCase() === selectedClassFilter);
+
+  // Agregovaná diagnostika chýb triedy (učiteľský prehľad)
+  const catTotals = { kostra: 0, kontrast: 0, serif: 0, kresba: 0 };
+  filtered.forEach((e) => {
+    if (!e.wrongByCategory) return;
+    catTotals.kostra += Number(e.wrongByCategory.kostra) || 0;
+    catTotals.kontrast += Number(e.wrongByCategory.kontrast) || 0;
+    catTotals.serif += Number(e.wrongByCategory.serif) || 0;
+    catTotals.kresba += Number(e.wrongByCategory.kresba) || 0;
+  });
+
+  const filterBtns = [
+    `<button type="button" class="seg-btn ${selectedClassFilter === 'ALL' ? 'is-active' : ''}" data-cls="ALL">Všetky (${allEntries.length})</button>`,
+    ...classGroups.map((cg) => `<button type="button" class="seg-btn ${selectedClassFilter === cg ? 'is-active' : ''}" data-cls="${escapeHtml(cg)}">${escapeHtml(cg)}</button>`)
+  ].join('');
+
+  const rowsHtml = filtered.length === 0
+    ? '<div class="lb-empty">Zatiaľ nie sú odoslané žiadne výsledky. Dokonči 5 kôl (alebo otvor Výsledkovú kartu) a odošli svoje skóre!</div>'
+    : `
+      <div class="lb-table-wrap">
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Prezývka</th>
+              <th>Skupina</th>
+              <th>Skóre</th>
+              <th>1. pokus</th>
+              <th>Kvíz</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filtered.map((item, idx) => {
+              const isMe = highlightId && item.id === highlightId;
+              return `
+                <tr class="${isMe ? 'is-highlight' : ''}">
+                  <td><strong>${idx + 1}.</strong></td>
+                  <td>${escapeHtml(item.nickname)}</td>
+                  <td><span class="lb-class-tag">${escapeHtml(item.classGroup || 'ŠUP-KE')}</span></td>
+                  <td><strong>${Number(item.score) || 0}</strong></td>
+                  <td>${Number(item.firstTryWins) || 0}/5</td>
+                  <td>${Number(item.quizRight) || 0}/${Number(item.quizTotal) || 0}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+  drawerBody.innerHTML = `
+    <div class="drawer-toolbar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div class="segmented-bar">${filterBtns}</div>
+      <button type="button" class="btn" id="btn-lb-submit-current">Odoslať aktuálne skóre</button>
+    </div>
+
+    ${rowsHtml}
+
+    <section class="summary-section" style="margin-top:18px;">
+      <h4>ŠTATISTIKA CHÝB SKUPINY (KDE SA ŽIACI NAJČASTEJŠIE MÝLIA)</h4>
+      <div class="summary-kpi-grid" style="grid-template-columns: repeat(4, 1fr);">
+        <div class="summary-kpi"><span>KOSTRA</span><strong>${catTotals.kostra}×</strong><small>preklad / expanzia</small></div>
+        <div class="summary-kpi"><span>KONTRAST</span><strong>${catTotals.kontrast}×</strong><small>mono / vlasovky</small></div>
+        <div class="summary-kpi"><span>SERIFY</span><strong>${catTotals.serif}×</strong><small>štýly zakončenia</small></div>
+        <div class="summary-kpi"><span>KRESBA</span><strong>${catTotals.kresba}×</strong><small>kurzíva / šírka</small></div>
+      </div>
+    </section>
+  `;
+
+  drawerBody.querySelectorAll('[data-cls]').forEach((b) => {
+    b.addEventListener('click', () => {
+      selectedClassFilter = b.dataset.cls;
+      openLeaderboardDrawer(highlightId);
+    });
+  });
+
+  drawerBody.querySelector('#btn-lb-submit-current')?.addEventListener('click', () => {
+    openSummaryDrawer(game.getSummaryReport());
+  });
+}
+
 function openSummaryDrawer(report) {
   game.setPaused(true);
   drawerTitle.textContent = 'VÝSLEDKOVÁ KARTA KAMPANE';
-  drawerSubtitle.textContent = 'Prehľad pokroku pre spätnú väzbu a hodnotenie na hodine';
+  drawerSubtitle.textContent = 'Odošli výsledok do triedneho rebríčka alebo si pozri rozbor chýb';
+
+  const savedNick = localStorage.getItem(NICK_STORAGE_KEY) || '';
+  const savedClass = localStorage.getItem(CLASS_STORAGE_KEY) || 'ŠUP-KE';
+  const signature = `${report.score}:${report.diagStats.totalChecks}:${report.quizStats.total}`;
+  const alreadySent = lastSubmittedSignature === signature;
 
   const catLabels = {
     kostra: 'Konštrukčná kostra (preklad / expanzia)',
@@ -111,18 +242,38 @@ function openSummaryDrawer(report) {
     <div class="summary-font-item">
       <span class="summary-badge">0${f.round}</span>
       <div>
-        <strong>${f.glyphs} — ${f.fontName}</strong>
-        <div class="summary-sub">${f.authorMeta}</div>
+        <strong>${escapeHtml(f.glyphs)} — ${escapeHtml(f.fontName)}</strong>
+        <div class="summary-sub">${escapeHtml(f.authorMeta)}</div>
       </div>
     </div>
   `).join('');
 
   const termsHtml = report.discoveredTerms.map((id) => {
     const t = GLOSSARY[id];
-    return t ? `<span class="term-chip">${t.sk} <em>${t.en}</em></span>` : '';
+    return t ? `<span class="term-chip">${escapeHtml(t.sk)} <em>${escapeHtml(t.en)}</em></span>` : '';
   }).join('');
 
   drawerBody.innerHTML = `
+    <form class="lb-submit-box" id="form-lb-submit">
+      <div class="lb-submit-fields">
+        <label class="lb-field">
+          <span>PREZÝVKA / MENO</span>
+          <input type="text" id="inp-lb-nick" maxlength="28" required placeholder="napr. Karamelový Vrstevník" value="${escapeHtml(savedNick)}">
+        </label>
+        <label class="lb-field lb-field-sm">
+          <span>TRIEDA / SKUPINA</span>
+          <input type="text" id="inp-lb-class" maxlength="16" required placeholder="3.GD" value="${escapeHtml(savedClass)}">
+        </label>
+      </div>
+      <div class="lb-submit-actions">
+        <button type="submit" class="btn btn-primary" id="btn-lb-send" ${alreadySent ? 'disabled' : ''}>
+          ${alreadySent ? '✓ Odoslané do rebríčka' : 'Odoslať do rebríčka'}
+        </button>
+        <button type="button" class="btn" id="btn-lb-open-from-sum">Zobraziť rebríček</button>
+      </div>
+      <div class="lb-submit-status" id="lb-submit-status"></div>
+    </form>
+
     <div class="summary-kpi-grid">
       <div class="summary-kpi">
         <span>CELKOVÉ SKÓRE</span>
@@ -162,6 +313,36 @@ function openSummaryDrawer(report) {
     </div>
   `;
 
+  drawerBody.querySelector('#form-lb-submit')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nickInp = drawerBody.querySelector('#inp-lb-nick');
+    const classInp = drawerBody.querySelector('#inp-lb-class');
+    const sendBtn = drawerBody.querySelector('#btn-lb-send');
+    const statusEl = drawerBody.querySelector('#lb-submit-status');
+
+    const nickname = nickInp?.value.trim() || 'Anonymný typograf';
+    const classGroup = (classInp?.value.trim() || 'ŠUP-KE').toUpperCase();
+    localStorage.setItem(NICK_STORAGE_KEY, nickname);
+    localStorage.setItem(CLASS_STORAGE_KEY, classGroup);
+
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Odosielam…';
+    }
+    try {
+      const saved = await submitCampaignResult({ nickname, classGroup, report });
+      lastSubmittedSignature = signature;
+      await openLeaderboardDrawer(saved.id);
+    } catch (err) {
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Odoslať do rebríčka';
+      }
+      if (statusEl) statusEl.textContent = `Chyba odoslania: ${err.message || err}`;
+    }
+  });
+
+  drawerBody.querySelector('#btn-lb-open-from-sum')?.addEventListener('click', () => openLeaderboardDrawer());
   drawerBody.querySelector('#btn-sum-new')?.addEventListener('click', () => {
     closeDrawer();
     game.startNewCampaign();
@@ -171,6 +352,7 @@ function openSummaryDrawer(report) {
 }
 
 document.getElementById('btn-glossary')?.addEventListener('click', openGlossaryDrawer);
+document.getElementById('btn-leaderboard')?.addEventListener('click', () => openLeaderboardDrawer());
 document.getElementById('btn-new-campaign')?.addEventListener('click', () => game.startNewCampaign());
 document.getElementById('btn-fs-top')?.addEventListener('click', () => game.toggleFullscreen());
 btnDrawerClose?.addEventListener('click', closeDrawer);

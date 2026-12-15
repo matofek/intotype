@@ -254,9 +254,7 @@ export function createGame(elements, callbacks = {}) {
           if (dist < minDist) minDist = dist;
         }
         if (minDist < 42) continue;
-        const idealTrackD = BALL_R_NORMAL + 2.4;
-        const wallPenalty = Math.abs(d - idealTrackD) * 3.0;
-        const score = minDist - wallPenalty;
+        const score = minDist + d * 2.2;
         if (score > bestScore) {
           bestScore = score;
           best = { lx: x, ly: y };
@@ -625,8 +623,8 @@ export function createGame(elements, callbacks = {}) {
     const upX = -Math.sin(state.theta);
     const upY = -Math.cos(state.theta);
 
-    b.vx = b.vx * 0.55 + inX * 108 + upX * 92;
-    b.vy = b.vy * 0.55 + inY * 108 + upY * 92;
+    b.vx = b.vx * 0.55 + inX * 124 + upX * 82;
+    b.vy = b.vy * 0.55 + inY * 124 + upY * 82;
     state.hopCooldown = 0.34;
     sound.tick();
     haptic([8], state.hapticsOn);
@@ -1050,7 +1048,7 @@ export function createGame(elements, callbacks = {}) {
       const ox = sl.curX + orb.lx * wScale;
       const oy = sl.curY + orb.ly;
 
-      if (Math.hypot(b.x - ox, b.y - oy) < visR + 9.2) {
+      if (Math.hypot(b.x - ox, b.y - oy) < visR + 7.2) {
         if (lvl.anatomyMode === 'targeted' && activeTarget && orb.id !== activeTarget.id) {
           // Žiak narazil na inú časť písmena — ukážeme jej názov ako spätnú väzbu a necháme ho hľadať ďalej!
           if (orb.wrongCooldown <= 0) {
@@ -1124,7 +1122,7 @@ export function createGame(elements, callbacks = {}) {
       const wScale = sl.wdthSupported ? 1 + ((sl.extWdth - 100) / 100) * state.extAmount : 1;
       const qx = sl.curX + qOrb.lx * wScale;
       const qy = sl.curY + qOrb.ly;
-      if (Math.hypot(b.x - qx, b.y - qy) < visR + 9.2) {
+      if (Math.hypot(b.x - qx, b.y - qy) < visR + 7.2) {
         qOrb.taken = true;
         if (state.collectedKeys.has(qOrb.key)) continue;
         state.collectedKeys.add(qOrb.key);

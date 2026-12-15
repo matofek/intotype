@@ -1,4 +1,4 @@
-const CACHE_NAME = 'glyph-roll-v4';
+const CACHE_NAME = 'glyph-roll-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,7 @@ const CORE_ASSETS = [
   './engine/sdf.js',
   './engine/input.js',
   './engine/game.js',
+  './engine/firebase.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png'

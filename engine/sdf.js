@@ -555,11 +555,9 @@ export function snapInsideSlot(slot, rx, ry, useBoldForNav, reachableMask = null
   let best = null;
   let bestScore = 1e9;
 
-  // Koliesko sa kotúľa po vnútornej hrane znaku vo vzdialenosti d ≈ BALL_R_NORMAL (4.6).
-  // V hrubých monolineárnych ťahoch (d = 14–18) preto bod pritiahneme bližšie k hrane (d ≈ 6.8),
-  // aby ležal priamo v jazdnej stope kolieska a neostal nedosiahnuteľný v strede ťahu.
-  const idealTrackD = BALL_R_NORMAL + 2.2;
-
+  // Body umiestňujeme na stredovú os ťahu (medial axis — čo najďalej od okraja d),
+  // v rámci BFS dosiahnuteľnej masky. V hrubých monolineárnych ťahoch tak hráč
+  // aktívne využije mikroskopický poskok [↑ / W] od steny smerom do stredu ťahu.
   for (let y = Math.floor(minY) + 3; y <= Math.ceil(maxY) - 3; y += 2) {
     for (let x = Math.floor(minX) + 3; x <= Math.ceil(maxX) - 3; x += 2) {
       if (reachableMask && !isPointReachable(reachableMask, x, y)) continue;
@@ -572,8 +570,8 @@ export function snapInsideSlot(slot, rx, ry, useBoldForNav, reachableMask = null
         if (distOther < 28) penalty += (28 - distOther) * 6;
       }
 
-      const wallTrackPenalty = d > idealTrackD ? (d - idealTrackD) * 2.8 : 0;
-      const score = Math.hypot(x - tx, y - ty) + penalty + wallTrackPenalty;
+      const centerBonus = Math.min(d, 18) * 0.72;
+      const score = Math.hypot(x - tx, y - ty) + penalty - centerBonus;
       if (score < bestScore) {
         bestScore = score;
         best = { lx: x, ly: y };
