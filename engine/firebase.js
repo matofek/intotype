@@ -10,12 +10,12 @@
  */
 
 export const FIREBASE_CONFIG = {
-  apiKey: 'PASTE_YOUR_API_KEY',
-  authDomain: 'PASTE_YOUR_PROJECT.firebaseapp.com',
-  projectId: 'PASTE_YOUR_PROJECT_ID',
-  storageBucket: 'PASTE_YOUR_PROJECT.appspot.com',
-  messagingSenderId: '000000000000',
-  appId: '1:000000000000:web:0000000000000000'
+  apiKey: "AIzaSyC6IWmKniFcA5FSoQgvnU1cZnTUJ3JgG3A",
+  authDomain: "intotype-b770e.firebaseapp.com",
+  projectId: "intotype-b770e",
+  storageBucket: "intotype-b770e.firebasestorage.app",
+  messagingSenderId: "48136635907",
+  appId: "1:48136635907:web:b3ed11a7737d0846663036",
 };
 
 const COLLECTION_NAME = 'glyph_roll_results';
